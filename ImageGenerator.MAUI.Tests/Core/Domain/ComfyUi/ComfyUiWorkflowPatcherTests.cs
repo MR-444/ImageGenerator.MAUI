@@ -160,6 +160,84 @@ public class ComfyUiWorkflowPatcherTests
         ComfyUiWorkflowPatcher.HasLoadImageNode("not json").Should().BeFalse();
     }
 
+    // An edit graph with five reference slots, node ids deliberately out of slot order.
+    private const string FiveSlotEditTemplate =
+        """
+        {
+          "3":  { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+          "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+          "13": { "class_type": "LoadImage", "inputs": { "image": "b.png" } },
+          "14": { "class_type": "LoadImage", "inputs": { "image": "c.png" } },
+          "20": { "class_type": "LoadImage", "inputs": { "image": "d.png" } },
+          "21": { "class_type": "LoadImage", "inputs": { "image": "e.png" } },
+          "30": { "class_type": "EditConditioning", "inputs": {
+                    "conditioning": ["3", 0],
+                    "image_1": ["21", 0], "image_2": ["12", 0], "image_3": ["13", 0],
+                    "image_4": ["14", 0], "image_5": ["20", 0] } },
+          "40": { "class_type": "Snapback", "inputs": { "reference": ["21", 0], "image": ["30", 0] } }
+        }
+        """;
+
+    [Fact]
+    public void CountLoadImageNodes_CountsTheSlots()
+    {
+        ComfyUiWorkflowPatcher.CountLoadImageNodes(FiveSlotEditTemplate).Should().Be(5);
+        ComfyUiWorkflowPatcher.CountLoadImageNodes(UpscaleTemplate).Should().Be(1);
+        ComfyUiWorkflowPatcher.CountLoadImageNodes(PlainTemplate).Should().Be(0);
+        ComfyUiWorkflowPatcher.CountLoadImageNodes("not json").Should().Be(0);
+    }
+
+    [Fact]
+    public void InputImages_GoToTheSlotTheirImageInputNames_NotToTheNodeIdOrder()
+    {
+        var result = ComfyUiWorkflowPatcher.Patch(
+            FiveSlotEditTemplate, Request(), inputImageNames: ["one.png", "two.png", "three.png", "four.png", "five.png"]);
+
+        var graph = JsonNode.Parse(result.GraphJson)!.AsObject();
+        graph["21"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("one.png", "node 21 feeds image_1");
+        graph["12"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("two.png");
+        graph["13"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("three.png");
+        graph["14"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("four.png");
+        graph["20"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("five.png");
+        result.PromptTargetDescription.Should().Contain("5 image(s) on 5 LoadImage node(s)");
+    }
+
+    [Fact]
+    public void FewerImagesThanSlots_RemovesTheEmptySlotsAndTheirLinks()
+    {
+        var result = ComfyUiWorkflowPatcher.Patch(
+            FiveSlotEditTemplate, Request(), inputImageNames: ["one.png", "two.png"]);
+
+        var graph = JsonNode.Parse(result.GraphJson)!.AsObject();
+        graph.Select(p => p.Key).Should().BeEquivalentTo(["3", "12", "21", "30", "40"],
+            "slots 3-5 had no image, so their LoadImage nodes are gone");
+        var conditioning = graph["30"]!["inputs"]!.AsObject();
+        conditioning.Select(p => p.Key).Should().BeEquivalentTo(["conditioning", "image_1", "image_2"]);
+        graph["40"]!["inputs"]!["reference"]!.AsArray()[0]!.GetValue<string>().Should().Be("21",
+            "image 1 stays wired everywhere it was");
+        result.PromptTargetDescription.Should().Contain("3 empty slot(s) removed");
+    }
+
+    [Fact]
+    public void WithoutImageInputNames_SlotsFollowTheNodeIds()
+    {
+        const string template =
+            """
+            {
+              "9": { "class_type": "LoadImage", "inputs": { "image": "x.png" } },
+              "4": { "class_type": "LoadImage", "inputs": { "image": "y.png" } },
+              "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+              "8": { "class_type": "Blend", "inputs": { "a": ["9", 0], "b": ["4", 0] } }
+            }
+            """;
+
+        var graph = JsonNode.Parse(ComfyUiWorkflowPatcher.Patch(
+            template, Request(), inputImageNames: ["first.png", "second.png"]).GraphJson)!;
+
+        graph["4"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("first.png");
+        graph["9"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("second.png");
+    }
+
     [Fact]
     public void InputImage_MissingForALoadImageWorkflow_ThrowsWithGuidance()
     {
@@ -173,7 +251,7 @@ public class ComfyUiWorkflowPatcherTests
     public void InputImage_OnAWorkflowWithoutLoadImage_IsIgnored()
     {
         var result = ComfyUiWorkflowPatcher.Patch(
-            PlainTemplate, Request(), inputImageName: "emberforge_abc.png");
+            PlainTemplate, Request(), inputImageNames: ["emberforge_abc.png"]);
 
         result.PromptTargetDescription.Should().NotContain("LoadImage");
     }
@@ -217,12 +295,12 @@ public class ComfyUiWorkflowPatcherTests
             """;
 
         var patched = ComfyUiWorkflowPatcher.Patch(
-            template, Request(upscaleFactor: 3.0), inputImageName: "x.png");
+            template, Request(upscaleFactor: 3.0), inputImageNames: ["x.png"]);
         JsonNode.Parse(patched.GraphJson)!["8"]!["inputs"]!["upscale_by"]!
             .GetValue<double>().Should().Be(3.0);
         patched.PromptTargetDescription.Should().Contain("upscale_by on 1 UltimateSDUpscale");
 
-        var kept = ComfyUiWorkflowPatcher.Patch(template, Request(), inputImageName: "x.png");
+        var kept = ComfyUiWorkflowPatcher.Patch(template, Request(), inputImageNames: ["x.png"]);
         JsonNode.Parse(kept.GraphJson)!["8"]!["inputs"]!["upscale_by"]!
             .GetValue<double>().Should().Be(2.0);
     }

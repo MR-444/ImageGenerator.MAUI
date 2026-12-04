@@ -30,11 +30,11 @@ public interface IComfyUiCheckpointService
     Task<bool> GetWorkflowIsKrea2Async(string workflowName, CancellationToken ct = default);
 
     /// <summary>
-    /// True when the workflow template contains a LoadImage node — it consumes an input image
-    /// (img2img / upscale), so the UI shows the Input Image card for it. False on missing or
-    /// unreadable files.
+    /// How many input images the workflow takes: one per LoadImage node (img2img / edit /
+    /// upscale). Above 0 the UI shows the Input Image card, with that many slots. 0 on missing
+    /// or unreadable files.
     /// </summary>
-    Task<bool> GetWorkflowHasInputImageAsync(string workflowName, CancellationToken ct = default);
+    Task<int> GetWorkflowInputImageCountAsync(string workflowName, CancellationToken ct = default);
 
     /// <summary>
     /// The workflow designated for the "Upscale after render" chain: the alphabetically first

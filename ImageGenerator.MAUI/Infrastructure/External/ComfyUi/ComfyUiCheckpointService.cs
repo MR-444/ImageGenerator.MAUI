@@ -66,15 +66,15 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
         }
     }
 
-    public async Task<bool> GetWorkflowHasInputImageAsync(string workflowName, CancellationToken ct = default)
+    public async Task<int> GetWorkflowInputImageCountAsync(string workflowName, CancellationToken ct = default)
     {
         try
         {
             var path = Path.Combine(_workflowsDirectory, workflowName + ".json");
-            if (!File.Exists(path)) return false;
+            if (!File.Exists(path)) return 0;
 
             var template = await File.ReadAllTextAsync(path, ct);
-            return ComfyUiWorkflowPatcher.HasLoadImageNode(template);
+            return ComfyUiWorkflowPatcher.CountLoadImageNodes(template);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -83,7 +83,7 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "ComfyUI workflow input-image probe failed Workflow={Workflow}", workflowName);
-            return false;
+            return 0;
         }
     }
 
@@ -146,7 +146,7 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
             foreach (var stem in candidates)
             {
                 ct.ThrowIfCancellationRequested();
-                if (await GetWorkflowHasInputImageAsync(stem!, ct)) return stem;
+                if (await GetWorkflowInputImageCountAsync(stem!, ct) > 0) return stem;
             }
             return null;
         }

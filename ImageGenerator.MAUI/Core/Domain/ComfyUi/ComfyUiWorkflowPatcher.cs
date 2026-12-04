@@ -54,7 +54,7 @@ public static class ComfyUiWorkflowPatcher
         ComfyUiRequest request,
         DateTimeOffset? now = null,
         bool useSageAttention = false,
-        string? inputImageName = null)
+        IReadOnlyList<string>? inputImageNames = null)
     {
         if (JsonNode.Parse(templateJson) is not JsonObject root)
             throw new InvalidOperationException("The workflow file does not contain a JSON object.");
@@ -74,7 +74,7 @@ public static class ComfyUiWorkflowPatcher
             ? PatchJsonPrompt(nodes, request.Prompt)
             : PatchPlainPrompt(nodes, request.Prompt);
 
-        var inputImageNote = PatchInputImage(nodes, inputImageName);
+        var inputImageNote = PatchInputImages(root, nodes, inputImageNames ?? []);
         var upscaleFactorNote = PatchUpscaleFactor(nodes, request.UpscaleFactor);
         var seedNodeIds = PatchSeeds(nodes, request.Seed);
         var resolutionNote = PatchResolution(nodes, request.AspectRatio, request.Megapixels);
@@ -101,17 +101,24 @@ public static class ComfyUiWorkflowPatcher
     /// input image (img2img / upscale) and the app must upload one before queueing. A probe,
     /// so it never throws; UI-format saves and unparseable files report false.
     /// </summary>
-    public static bool HasLoadImageNode(string templateJson)
+    public static bool HasLoadImageNode(string templateJson) => CountLoadImageNodes(templateJson) > 0;
+
+    /// <summary>
+    /// How many input images the workflow takes: one per LoadImage node. Fewer may be attached;
+    /// <see cref="Patch"/> removes the slots left empty. A probe, so it never throws; UI-format
+    /// saves and unparseable files report 0.
+    /// </summary>
+    public static int CountLoadImageNodes(string templateJson)
     {
         try
         {
             if (JsonNode.Parse(templateJson) is not JsonObject root || root["nodes"] is JsonArray)
-                return false;
-            return CollectNodes(root).Any(n => n.ClassType == LoadImageClass);
+                return 0;
+            return CollectNodes(root).Count(n => n.ClassType == LoadImageClass);
         }
         catch (JsonException)
         {
-            return false;
+            return 0;
         }
     }
 
@@ -249,30 +256,95 @@ public static class ComfyUiWorkflowPatcher
         return $"; upscale_by on {targets.Count} {UltimateUpscaleClass} node(s)";
     }
 
-    private static string PatchInputImage(
-        List<(string Id, string ClassType, JsonObject Inputs)> nodes, string? inputImageName)
+    /// <summary>
+    /// Writes the uploaded images into the LoadImage nodes, image 1 into slot 1 and so on, and
+    /// removes the slots left without an image together with every link to them, so a workflow
+    /// built for five references also runs with one (the consuming inputs must be optional).
+    /// The uploaded name (possibly "subfolder/name") resolves against the server's input
+    /// directory; it overwrites a link there too, since the app's upload is authoritative.
+    /// </summary>
+    private static string PatchInputImages(
+        JsonObject root,
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes,
+        IReadOnlyList<string> inputImageNames)
     {
-        var loadImages = nodes.Where(n => n.ClassType == LoadImageClass).ToList();
-        if (loadImages.Count == 0)
+        var slots = InputImageSlots(nodes);
+        if (slots.Count == 0)
         {
             // An image attached to a workflow without a LoadImage input is simply unused —
             // same keep-the-workflow's-own-value convention as resolution/preset.
             return string.Empty;
         }
 
-        if (inputImageName is null)
+        if (inputImageNames.Count == 0)
             throw new InvalidOperationException(
                 "This workflow has a LoadImage input and needs a source image — add one in "
                 + "the Input Image card (e.g. via 'Use as input' on a gallery image).");
 
-        foreach (var (_, _, inputs) in loadImages)
+        for (var i = 0; i < slots.Count && i < inputImageNames.Count; i++)
         {
-            // The uploaded server-side name (possibly "subfolder/name"); LoadImage resolves it
-            // against the server's input directory. Overwrites links too — the app's upload is
-            // authoritative, exactly like the prompt injection.
-            inputs["image"] = inputImageName;
+            slots[i].Inputs["image"] = inputImageNames[i];
         }
-        return $"; image on {loadImages.Count} {LoadImageClass} node(s)";
+
+        var unused = slots.Skip(inputImageNames.Count).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        if (unused.Count == 0)
+            return $"; {inputImageNames.Count} image(s) on {slots.Count} {LoadImageClass} node(s)";
+
+        foreach (var id in unused)
+        {
+            root.Remove(id);
+        }
+        nodes.RemoveAll(n => unused.Contains(n.Id));
+        foreach (var (_, _, inputs) in nodes)
+        {
+            var links = inputs
+                .Where(p => p.Value is JsonArray link && link.Count == 2
+                            && link[0]?.GetValueKind() == JsonValueKind.String
+                            && unused.Contains(link[0]!.GetValue<string>()))
+                .Select(p => p.Key)
+                .ToList();
+            foreach (var key in links)
+            {
+                inputs.Remove(key);
+            }
+        }
+
+        return $"; {inputImageNames.Count} image(s) on {slots.Count} {LoadImageClass} node(s), "
+               + $"{unused.Count} empty slot(s) removed";
+    }
+
+    /// <summary>
+    /// The LoadImage nodes in slot order. A node wired into an input named <c>image_&lt;k&gt;</c>
+    /// (e.g. a conditioning node's reference inputs) takes slot k, so image 1 lands where the
+    /// workflow expects the image being edited, whatever the node ids are; the rest follow by
+    /// node id.
+    /// </summary>
+    private static List<(string Id, string ClassType, JsonObject Inputs)> InputImageSlots(
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes)
+    {
+        var loadImages = nodes.Where(n => n.ClassType == LoadImageClass).ToList();
+        int SlotOf(string id)
+        {
+            var best = int.MaxValue;
+            foreach (var (_, _, inputs) in nodes)
+            {
+                foreach (var (key, value) in inputs)
+                {
+                    if (value is JsonArray link && link.Count == 2
+                        && link[0]?.GetValueKind() == JsonValueKind.String
+                        && link[0]!.GetValue<string>() == id
+                        && key.StartsWith("image_", StringComparison.Ordinal)
+                        && int.TryParse(key["image_".Length..], out var k))
+                    {
+                        best = Math.Min(best, k);
+                    }
+                }
+            }
+            return best;
+        }
+
+        // OrderBy is stable, so equal slots keep CollectNodes' node-id order.
+        return [.. loadImages.OrderBy(n => SlotOf(n.Id))];
     }
 
     /// <summary>

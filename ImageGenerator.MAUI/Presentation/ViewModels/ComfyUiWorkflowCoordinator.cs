@@ -315,11 +315,11 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
             if (!ModelConstants.ComfyUi.IsId(modelValue)) return;
 
             var workflowName = ModelConstants.ComfyUi.WorkflowName(modelValue!);
-            var hasInputImage = await _checkpointService.GetWorkflowHasInputImageAsync(workflowName);
+            var inputImageCount = await _checkpointService.GetWorkflowInputImageCountAsync(workflowName);
             if (version != _inputImageRefreshVersion) return;
 
             // This probe owns the ComfyUI image-cap truncation RefreshCapabilities deferred:
-            // now the workflow-specific cap (LoadImage → 1, otherwise 0) is actually known.
+            // now the workflow-specific cap (one image per LoadImage node) is actually known.
             DispatchToUi(() =>
             {
                 if (version != _inputImageRefreshVersion) return;
@@ -329,11 +329,11 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
                 // so the `with` expression applies to whatever the capability swap settled on,
                 // and writing it still fires GVM's OnCapabilitiesChanged → InputImages plus the
                 // NotifyPropertyChangedFor cascade (SupportsInputImage et al.).
-                if (hasInputImage)
+                if (inputImageCount > 0)
                 {
-                    _capsSetter(_capsAccessor() with { ImagePrompt = true, MaxImageInputs = 1 });
+                    _capsSetter(_capsAccessor() with { ImagePrompt = true, MaxImageInputs = inputImageCount });
                 }
-                _truncateInputImages(hasInputImage ? 1 : 0);
+                _truncateInputImages(inputImageCount);
             });
         }
         catch (Exception ex)

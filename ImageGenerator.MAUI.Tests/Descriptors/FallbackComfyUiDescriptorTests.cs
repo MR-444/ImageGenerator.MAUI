@@ -133,16 +133,16 @@ public class FallbackComfyUiDescriptorTests
     }
 
     [Fact]
-    public void Build_FirstImagePromptFlowsIntoTheRequest()
+    public void Build_EveryImagePromptFlowsIntoTheRequest_InOrder()
     {
         var without = Parameters();
         var with = Parameters();
         with.ImagePrompts.Add("base64-image-1");
         with.ImagePrompts.Add("base64-image-2");
 
-        ((ComfyUiRequest)_sut.Build(without)).InputImageBase64.Should().BeNull();
-        ((ComfyUiRequest)_sut.Build(with)).InputImageBase64.Should().Be("base64-image-1",
-            "ComfyUI LoadImage workflows take exactly one input image");
+        ((ComfyUiRequest)_sut.Build(without)).InputImagesBase64.Should().BeEmpty();
+        ((ComfyUiRequest)_sut.Build(with)).InputImagesBase64.Should().Equal(
+            ["base64-image-1", "base64-image-2"], "image k goes to LoadImage slot k");
     }
 
     [Fact]

@@ -39,7 +39,7 @@ public class UpscaleSampleWorkflowTests
             "the sample's baked factor feeds the UI picker's default");
 
         var result = ComfyUiWorkflowPatcher.Patch(
-            SampleJson, Request(upscaleFactor: 3.0), FixedNow, inputImageName: "x.png");
+            SampleJson, Request(upscaleFactor: 3.0), FixedNow, inputImageNames: ["x.png"]);
 
         JsonNode.Parse(result.GraphJson)!["8"]!["inputs"]!["upscale_by"]!
             .GetValue<double>().Should().Be(3.0);
@@ -49,7 +49,7 @@ public class UpscaleSampleWorkflowTests
     public void FilenamePrefix_DateTokensExpandToServerSafeText()
     {
         var result = ComfyUiWorkflowPatcher.Patch(
-            SampleJson, Request(), FixedNow, inputImageName: "x.png");
+            SampleJson, Request(), FixedNow, inputImageNames: ["x.png"]);
 
         JsonNode.Parse(result.GraphJson)!["9"]!["inputs"]!["filename_prefix"]!
             .GetValue<string>().Should().Be("2026-06/Upscale_070504");

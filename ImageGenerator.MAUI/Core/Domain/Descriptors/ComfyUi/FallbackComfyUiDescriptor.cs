@@ -51,7 +51,7 @@ public sealed class FallbackComfyUiDescriptor : IPayloadBuilder, ICapabilityProv
             : null,
         Megapixels: ParseMegapixels(p.Resolution),
         PresetChoice: string.IsNullOrWhiteSpace(p.ComfyUiPreset) ? null : p.ComfyUiPreset,
-        InputImageBase64: p.ImagePrompts.Count > 0 ? p.ImagePrompts[0] : null,
+        InputImagesBase64: [.. p.ImagePrompts],
         UpscaleFactor: p.ComfyUiUpscaleFactor,
         LoraName: string.IsNullOrWhiteSpace(p.ComfyUiLora) ? null : p.ComfyUiLora,
         LoraStrength: p.ComfyUiLoraStrength);

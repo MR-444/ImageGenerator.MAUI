@@ -104,7 +104,7 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             // BEFORE patching, so the stored server-side name can be written into the graph.
             // The missing-image check runs first — no HTTP happens for an unusable request.
             var needsInputImage = ComfyUiWorkflowPatcher.HasLoadImageNode(template);
-            if (needsInputImage && string.IsNullOrEmpty(request.InputImageBase64))
+            if (needsInputImage && request.InputImagesBase64.Count == 0)
             {
                 return Fail(
                     $"Workflow '{request.WorkflowName}' has a LoadImage input and needs a source "
@@ -114,19 +114,25 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
 
             // Reduced to what this server takes before anything touches the network, so an image
             // that cannot be sent is reported without a probe or an upload.
-            ImagePayload? inputImage = null;
+            var inputImages = new List<byte[]>();
             if (needsInputImage)
             {
-                inputImage = await ImagePayloadNormalizer.PrepareBase64Async(
-                    request.InputImageBase64!, ImagePayloadLimits.ComfyUiInput, cancellationToken);
-                if (inputImage.Bytes is null)
+                for (var i = 0; i < request.InputImagesBase64.Count; i++)
                 {
-                    _logger.LogError("ComfyUI input image unusable Reason={Reason}", inputImage.Error);
-                    return Fail($"The input image cannot be sent: {inputImage.Error}");
-                }
-                if (inputImage.Note is { } note)
-                {
-                    _logger.LogInformation("ComfyUI input image re-encoded {Change}", note);
+                    var prepared = await ImagePayloadNormalizer.PrepareBase64Async(
+                        request.InputImagesBase64[i], ImagePayloadLimits.ComfyUiInput, cancellationToken);
+                    if (prepared.Bytes is null)
+                    {
+                        _logger.LogError("ComfyUI input image {Index} unusable Reason={Reason}", i + 1, prepared.Error);
+                        return Fail(request.InputImagesBase64.Count == 1
+                            ? $"The input image cannot be sent: {prepared.Error}"
+                            : $"Input image {i + 1} cannot be sent: {prepared.Error}");
+                    }
+                    if (prepared.Note is { } note)
+                    {
+                        _logger.LogInformation("ComfyUI input image {Index} re-encoded {Change}", i + 1, note);
+                    }
+                    inputImages.Add(prepared.Bytes);
                 }
             }
 
@@ -152,14 +158,16 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             using var httpClient = _httpClientFactory.CreateClient(HttpClientName);
             ComfyUiAuthHeader.Apply(httpClient, authHeader);
 
-            string? inputImageName = null;
+            var inputImageNames = new List<string>();
             if (needsInputImage)
             {
                 if (await FailIfUnreachableAsync() is { } unreachable) return unreachable;
-                var upload = await UploadInputImageAsync(
-                    httpClient, baseUri, inputImage!.Bytes!, cancellationToken);
-                if (upload.Error is not null) return Fail(upload.Error);
-                inputImageName = upload.Name;
+                foreach (var imageBytes in inputImages)
+                {
+                    var upload = await UploadInputImageAsync(httpClient, baseUri, imageBytes, cancellationToken);
+                    if (upload.Error is not null) return Fail(upload.Error);
+                    inputImageNames.Add(upload.Name!);
+                }
             }
 
             ComfyUiPatchResult patched;
@@ -167,7 +175,7 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             {
                 patched = ComfyUiWorkflowPatcher.Patch(
                     template, request, useSageAttention: useSageAttention,
-                    inputImageName: inputImageName);
+                    inputImageNames: inputImageNames);
             }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException)
             {

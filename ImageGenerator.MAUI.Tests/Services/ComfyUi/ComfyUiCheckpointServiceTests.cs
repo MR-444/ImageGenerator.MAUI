@@ -103,7 +103,7 @@ public sealed class ComfyUiCheckpointServiceTests : IDisposable
         (await _service.GetWorkflowQualityPresetSlotAsync("No Combo")).Should().BeNull();
     }
 
-    // ---- GetWorkflowHasInputImageAsync / FindUpscaleWorkflowNameAsync ------------------------
+    // ---- GetWorkflowInputImageCountAsync / FindUpscaleWorkflowNameAsync ------------------------
 
     private const string LoadImageTemplate =
         """
@@ -117,14 +117,22 @@ public sealed class ComfyUiCheckpointServiceTests : IDisposable
         """{ "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "x" } } }""";
 
     [Fact]
-    public async Task HasInputImage_TrueOnlyForLoadImageWorkflows()
+    public async Task InputImageCount_IsOnePerLoadImageNode()
     {
         File.WriteAllText(Path.Combine(_workflowDir, "Img2Img.json"), LoadImageTemplate);
         File.WriteAllText(Path.Combine(_workflowDir, "Text2Img.json"), TextToImageTemplate);
+        File.WriteAllText(Path.Combine(_workflowDir, "TwoRefs.json"),
+            """
+            {
+              "1": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "2": { "class_type": "LoadImage", "inputs": { "image": "b.png" } }
+            }
+            """);
 
-        (await _service.GetWorkflowHasInputImageAsync("Img2Img")).Should().BeTrue();
-        (await _service.GetWorkflowHasInputImageAsync("Text2Img")).Should().BeFalse();
-        (await _service.GetWorkflowHasInputImageAsync("does-not-exist")).Should().BeFalse();
+        (await _service.GetWorkflowInputImageCountAsync("Img2Img")).Should().Be(1);
+        (await _service.GetWorkflowInputImageCountAsync("TwoRefs")).Should().Be(2);
+        (await _service.GetWorkflowInputImageCountAsync("Text2Img")).Should().Be(0);
+        (await _service.GetWorkflowInputImageCountAsync("does-not-exist")).Should().Be(0);
     }
 
     [Fact]

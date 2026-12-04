@@ -801,6 +801,37 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoSlotWorkflow_UploadsBothImages_AndWiresThemInOrder()
+    {
+        File.WriteAllText(Path.Combine(_workflowDir, "Two Refs.json"),
+            """
+            {
+              "1": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "2": { "class_type": "LoadImage", "inputs": { "image": "b.png" } },
+              "3": { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+              "5": { "class_type": "EditConditioning", "inputs": { "image_1": ["2", 0], "image_2": ["1", 0] } },
+              "9": { "class_type": "SaveImage", "inputs": { "images": ["5", 0], "filename_prefix": "x" } }
+            }
+            """);
+        var uploads = 0;
+        _uploadResponse = () => Json($$"""{ "name": "up{{++uploads}}.png", "subfolder": "", "type": "input" }""");
+        var parameters = Parameters(json: false, model: "comfyui/Two Refs");
+        var first = Picture(16, 16, png: true);
+        var second = Picture(8, 8, png: true);
+        parameters.ImagePrompts.Add(Convert.ToBase64String(first));
+        parameters.ImagePrompts.Add(Convert.ToBase64String(second));
+
+        var result = await _service.GenerateImageAsync(parameters);
+
+        result.ImageData.Should().NotBeNull();
+        _uploads.Select(u => u.Bytes).Should().BeEquivalentTo([first, second], o => o.WithStrictOrdering());
+        var promptIndex = _requests.FindIndex(r => r.RequestUri!.AbsolutePath == "/prompt");
+        var graph = JsonNode.Parse(_requestBodies[promptIndex])!["prompt"]!;
+        graph["2"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("up1.png", "node 2 feeds image_1");
+        graph["1"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("up2.png");
+    }
+
+    [Fact]
     public async Task LoadImageWorkflow_WithAnImageNothingCanDecode_FailsWithoutAnyHttp()
     {
         var result = await _service.GenerateImageAsync(UpscaleParameters(image: [1, 2, 3]));
