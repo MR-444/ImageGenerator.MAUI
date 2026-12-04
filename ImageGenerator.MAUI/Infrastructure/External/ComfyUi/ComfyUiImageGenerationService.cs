@@ -136,6 +136,17 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                 }
             }
 
+            if (inputImages.Count > 1 && Ideogram46ReferenceBudget.Applies(template))
+            {
+                var fitted = await Ideogram46ReferenceBudget.FitAsync(inputImages, cancellationToken);
+                if (fitted.Error is not null) return Fail(fitted.Error);
+                if (fitted.Note is { } budgetNote)
+                {
+                    _logger.LogInformation("ComfyUI references scaled down to fit {Change}", budgetNote);
+                }
+                inputImages = [.. fitted.Images];
+            }
+
             var baseUrl = _uiStateStore.LoadComfyUiBaseUrl() ?? ModelConstants.ComfyUi.DefaultBaseUrl;
             if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
             {
