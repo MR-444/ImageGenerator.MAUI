@@ -51,7 +51,14 @@ public enum ModelRole
     /// image, and the only one whose model list is filtered to models that accept one, which is why it
     /// is offered fewer providers than the text roles.
     /// </summary>
-    Observe
+    Observe,
+
+    /// <summary>
+    /// Generator page: expand a short edit request into an instruction caption, looking at the input
+    /// image(s). Sends images like <see cref="Observe"/>, so it is offered the same providers, but keeps
+    /// its own pick: a model good enough to describe a picture is not always good enough to plan an edit.
+    /// </summary>
+    EditCaption
 }
 
 /// <summary>

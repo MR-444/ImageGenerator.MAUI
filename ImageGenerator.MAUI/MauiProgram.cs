@@ -219,6 +219,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IOpenRouterTokenStore, OpenRouterTokenStore>();
         builder.Services.AddSingleton<IPromptBuilderService, PromptBuilderService>();
         builder.Services.AddSingleton<IVisionObservationService, VisionObservationService>();
+        builder.Services.AddSingleton<IEditCaptionService, EditCaptionService>();
         builder.Services.AddSingleton<IOpenRouterModelCatalog, OpenRouterModelCatalog>();
         builder.Services.AddSingleton<IAnthropicModelCatalog, AnthropicModelCatalog>();
         builder.Services.AddSingleton<ICaptionMutationLlmService, CaptionMutationLlmService>();
@@ -232,6 +233,7 @@ public static class MauiProgram
         // sibling pages reach them through GeneratorViewModel.Settings / .Tokens.
         builder.Services.AddSingleton<TokenCoordinator>();
         builder.Services.AddSingleton<AppSettingsCoordinator>();
+        builder.Services.AddSingleton<EditCaptionCoordinator>();
 
         // GeneratorViewModel is registered as Singleton because it owns session state
         // (Jobs collection, SelectedImages, IsBatchRunning) that must survive

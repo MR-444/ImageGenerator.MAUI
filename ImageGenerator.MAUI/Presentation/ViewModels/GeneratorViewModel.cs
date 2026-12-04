@@ -125,6 +125,18 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
 
     public InputImagesCoordinator InputImages { get; }
 
+    /// <summary>The edit helper (short request → instruction caption). Null when the host built none.</summary>
+    public EditCaptionCoordinator? EditCaption { get; }
+
+    /// <summary>
+    /// The edit helper writes the caption format of an image model run on the user's ComfyUI server,
+    /// so it is offered for ComfyUI workflows only, and only once there is an image to edit.
+    /// </summary>
+    public bool ShowEditHelper =>
+        EditCaption is not null
+        && ModelConstants.ComfyUi.IsId(Parameters.Model)
+        && InputImages.InputImageCount > 0;
+
     [ObservableProperty]
     private bool _isValid;
 
@@ -142,6 +154,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
     [NotifyPropertyChangedFor(nameof(SupportsIdeogramOptions))]
     [NotifyPropertyChangedFor(nameof(SupportsJsonPromptEditor))]
     [NotifyPropertyChangedFor(nameof(SupportsInputImage))]
+    [NotifyPropertyChangedFor(nameof(ShowEditHelper))]
     private ModelCapabilities _capabilities;  // hydrated from registry in ctor
     private bool _cachedCatalogLoaded;
     private bool _uiStateLoaded;
@@ -287,7 +300,8 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         ILogger<GeneratorViewModel> logger,
         IComfyUiVramService? comfyVram = null,
         IGpuGate? gpuGate = null,
-        IComfyUiLoraService? comfyUiLoraService = null)
+        IComfyUiLoraService? comfyUiLoraService = null,
+        EditCaptionCoordinator? editCaption = null)
     {
         ArgumentNullException.ThrowIfNull(jobRunner);
         ArgumentNullException.ThrowIfNull(tokens);
@@ -360,6 +374,18 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
             setStatus: SetStatus,
             logger: logger,
             initialPreferredAspectRatio: _parameters.AspectRatio);
+        InputImages.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InputImagesCoordinator.InputImageCount))
+                OnPropertyChanged(nameof(ShowEditHelper));
+        };
+
+        EditCaption = editCaption;
+        if (EditCaption is not null)
+        {
+            EditCaption.Attach(() => Parameters);
+            EditCaption.StatusRaised += SetStatus;
+        }
 
         Pickers = new ModelPickersCoordinator(
             parametersAccessor: () => Parameters,
@@ -457,6 +483,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
                 // Raised here too: a model missing from the catalog never becomes the
                 // ProviderFilter selection, so that hook would not fire.
                 OnPropertyChanged(nameof(ModelFieldsNote));
+                OnPropertyChanged(nameof(ShowEditHelper));
                 break;
         }
     }

@@ -406,7 +406,8 @@ public sealed partial class AppSettingsCoordinator(
             // role is checked against its own list: a model still installed but no longer advertising
             // vision can still write prose, but cannot observe an image.
             var roleLists = LocalTextRoles.Select(r => (Role: r, List: models))
-                .Append((Role: ModelRole.Observe, List: visionModels));
+                .Append((Role: ModelRole.Observe, List: visionModels))
+                .Append((Role: ModelRole.EditCaption, List: visionModels));
             var cleared = new List<string>();
             foreach (var (role, list) in roleLists)
             {

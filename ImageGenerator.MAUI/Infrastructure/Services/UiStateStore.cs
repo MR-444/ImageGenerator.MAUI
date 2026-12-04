@@ -23,6 +23,7 @@ public sealed class UiStateStore : IUiStateStore
     private const string OllamaBaseUrlKey = "imggen.ollama_base_url";
     private const string OllamaModelKey = "imggen.ollama_model";
     private const string OllamaVisionModelKey = "imggen.ollama_vision_model";
+    private const string EditCaptionOllamaModelKey = "imggen.edit_caption.ollama_model";
     private const string OllamaModelCacheKey = "imggen.ollama_model_cache";
     private const string OllamaVisionModelCacheKey = "imggen.ollama_vision_model_cache";
     private const string PromptWriterModelKey = "imggen.prompt_writer_model";
@@ -254,6 +255,7 @@ public sealed class UiStateStore : IUiStateStore
         ModelRole.Mutate => "imggen.mutation_provider",
         ModelRole.Enrich => "imggen.enrich_provider",
         ModelRole.Observe => "imggen.observe_provider",
+        ModelRole.EditCaption => "imggen.edit_caption_provider",
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No provider key for this role.")
     };
 
@@ -262,8 +264,8 @@ public sealed class UiStateStore : IUiStateStore
         ModelRole.PromptWrite => "imggen.prompt_writer.anthropic_model",
         ModelRole.Mutate => "imggen.mutation.anthropic_model",
         ModelRole.Enrich => "imggen.enrich.anthropic_model",
-        // Observe is never offered Anthropic (no image input to Claude in this build), so reaching
-        // here is a fault, not a key.
+        // Observe and EditCaption are never offered Anthropic (no image input to Claude in this
+        // build), so reaching here is a fault, not a key.
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "This role has no Anthropic model.")
     };
 
@@ -273,6 +275,7 @@ public sealed class UiStateStore : IUiStateStore
         ModelRole.Mutate => "imggen.mutation.openrouter_model",
         ModelRole.Enrich => "imggen.enrich.openrouter_model",
         ModelRole.Observe => OpenRouterVisionModelKey,
+        ModelRole.EditCaption => "imggen.edit_caption.openrouter_model",
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No OpenRouter key for this role.")
     };
 
@@ -310,6 +313,7 @@ public sealed class UiStateStore : IUiStateStore
             ModelRole.Mutate => LoadMutationModel(),
             ModelRole.Enrich => LoadEnrichModel(),
             ModelRole.Observe => LoadString(OllamaVisionModelKey),
+            ModelRole.EditCaption => LoadString(EditCaptionOllamaModelKey),
             _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No local model key for this role.")
         },
         // Anthropic defaults to a Claude model; OpenRouter has none, since any guess could bill a paid model.
@@ -327,6 +331,7 @@ public sealed class UiStateStore : IUiStateStore
                 ModelRole.Mutate => MutationModelKey,
                 ModelRole.Enrich => EnrichModelKey,
                 ModelRole.Observe => OllamaVisionModelKey,
+                ModelRole.EditCaption => EditCaptionOllamaModelKey,
                 _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No local model key for this role.")
             },
             ModelProvider.Anthropic => AnthropicModelKey(role),

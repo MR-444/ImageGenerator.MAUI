@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:behaviors="clr-namespace:ImageGenerator.MAUI.Presentation.Behaviors"
              xmlns:converters="clr-namespace:ImageGenerator.MAUI.Presentation.Converters"
+             xmlns:ctrl="clr-namespace:ImageGenerator.MAUI.Presentation.Views.Controls"
              xmlns:vm="clr-namespace:ImageGenerator.MAUI.Presentation.ViewModels"
              xmlns:vo="clr-namespace:ImageGenerator.MAUI.Core.Domain.ValueObjects"
              x:Class="ImageGenerator.MAUI.Presentation.Views.MainPage"
@@ -203,6 +204,44 @@
                                         Style="{StaticResource SecondaryButton}"
                                         AutomationId="ClearImagesButton" />
                             </HorizontalStackLayout>
+
+                            <!-- Edit helper: the short request in the prompt box becomes an instruction
+                                 caption, in place, so it can be read before Generate. ComfyUI workflows
+                                 with an input image only (see ShowEditHelper). -->
+                            <VerticalStackLayout Spacing="6" IsVisible="{Binding ShowEditHelper}"
+                                                 AutomationId="EditHelperSection">
+                                <Label Text="Edit helper" Style="{StaticResource FieldLabel}" />
+                                <Label Text="Type a short edit request in the prompt box, e.g. remove the bicycle. A vision model looks at the input image and rewrites the request as an edit caption that names what changes and what stays."
+                                       Style="{StaticResource HelperText}" />
+                                <ctrl:ModelPickerRow Choice="{Binding EditCaption.Model}"
+                                                     TitleText="Vision model"
+                                                     PickerTitle="Refresh, then pick a vision model…"
+                                                     IsBusy="{Binding EditCaption.IsBusy}"
+                                                     ModelPickerAutomationId="EditCaptionModelPicker"
+                                                     ProviderPickerAutomationId="EditCaptionProviderPicker"
+                                                     RefreshAutomationId="EditCaptionRefreshButton"
+                                                     StatusAutomationId="EditCaptionStatusLabel" />
+                                <FlexLayout Wrap="Wrap" AlignItems="Center">
+                                    <Button Text="Expand edit request"
+                                            Command="{Binding EditCaption.ExpandCommand}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Margin="0,0,8,6"
+                                            SemanticProperties.Description="Rewrite the short edit request in the prompt box as an edit caption, using the input image"
+                                            AutomationId="ExpandEditButton" />
+                                    <Button Text="Cancel"
+                                            Command="{Binding EditCaption.CancelCommand}"
+                                            IsVisible="{Binding EditCaption.IsBusy}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Margin="0,0,8,6"
+                                            AutomationId="CancelExpandEditButton" />
+                                    <Button Text="Restore request"
+                                            Command="{Binding EditCaption.RestoreRequestCommand}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Margin="0,0,0,6"
+                                            SemanticProperties.Description="Put the short request the current edit caption was written from back into the prompt box"
+                                            AutomationId="RestoreEditRequestButton" />
+                                </FlexLayout>
+                            </VerticalStackLayout>
 
                             <Label Text="{Binding Parameters.ImagePromptStrength, StringFormat='Image prompt strength: {0:F2}'}"
                                    Style="{StaticResource FieldLabel}"

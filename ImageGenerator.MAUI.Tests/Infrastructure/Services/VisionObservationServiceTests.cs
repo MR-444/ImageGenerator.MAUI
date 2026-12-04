@@ -235,7 +235,7 @@ public sealed class VisionObservationServiceTests : IDisposable
     [Fact]
     public void ExtractErrorMessage_OpenRouterMetadataRaw_IsIncluded()
     {
-        var message = VisionObservationService.ExtractErrorMessage(
+        var message = VisionChat.ExtractErrorMessage(
             """{"error":{"message":"Provider returned error","metadata":{"raw":"google/gemma-4-31b-it:free is temporarily rate-limited upstream"}}}""");
 
         message.Should().Contain("Provider returned error");
