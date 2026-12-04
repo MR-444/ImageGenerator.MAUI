@@ -46,9 +46,9 @@ public class InputImagesCoordinatorTests
     // ---- Intake: what arrives is not what gets sent ------------------------------------------
 
     [Fact]
-    public async Task AddAsInputAsync_ShrinksAnOversizeFile_ToTheModelInputBudget()
+    public async Task AddAsInputAsync_ShrinksAFileOverTheIntakeLimit_To4096()
     {
-        var path = WritePng("oversize.png", 3000, 2000);
+        var path = WritePng("oversize.png", 6000, 4000);
         var statuses = new List<(string Message, StatusKind Kind)>();
         try
         {
@@ -58,11 +58,31 @@ public class InputImagesCoordinatorTests
 
             var item = Assert.Single(coord.SelectedImages);
             using var sent = SixLabors.ImageSharp.Image.Load(Convert.FromBase64String(item.Base64));
-            Math.Max(sent.Width, sent.Height).Should().Be(ImagePayloadLimits.ModelInput.MaxDimension!.Value,
-                "a phone-camera photo is not what a hosted model should be sent");
+            Math.Max(sent.Width, sent.Height).Should().Be(ImagePayloadLimits.ComfyUiInput.MaxDimension!.Value,
+                "intake holds an image to the most generous destination; services shrink further when they send");
             statuses.Should().ContainSingle().Which.Message
                 .Should().StartWith("Added as input.")
                 .And.Contain("→", "the status says out loud what was done to the file");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task AddAsInputAsync_KeepsA2512PngByteIdentical()
+    {
+        var path = WritePng("edit-source.png", 2512, 1680);
+        try
+        {
+            var coord = Build();
+
+            await coord.AddAsInputAsync(path);
+
+            var item = Assert.Single(coord.SelectedImages);
+            Convert.FromBase64String(item.Base64).Should().Equal(await File.ReadAllBytesAsync(path),
+                "a local edit renders at its input's size, so intake must not shrink it to a hosted model's 2048 px");
         }
         finally
         {

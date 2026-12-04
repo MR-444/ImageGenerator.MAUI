@@ -335,6 +335,102 @@ public class ImagePayloadNormalizerTests
         result.Width.Should().Be(2048);
     }
 
+    // ---- ComfyUI input: pixels and quality kept -------------------------------------------------
+
+    private static byte[] AsJpeg(byte[] png, int quality = 90)
+    {
+        using var image = SixLabors.ImageSharp.Image.Load(png);
+        using var ms = new MemoryStream();
+        image.SaveAsJpeg(ms, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = quality });
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void ComfyUiInput_PassesA2512PngThroughByteIdentical_WhereModelInputShrinksIt()
+    {
+        var png = Photograph(2512, 1680, grain: 10, seed: 21);
+
+        var comfy = ImagePayloadNormalizer.Prepare(png, ImagePayloadLimits.ComfyUiInput);
+        var hosted = ImagePayloadNormalizer.Prepare(png, ImagePayloadLimits.ModelInput);
+
+        comfy.Error.Should().BeNull();
+        comfy.Note.Should().BeNull();
+        comfy.Bytes.Should().BeSameAs(png, "an edit renders at its input's size, so every pixel counts");
+
+        hosted.Error.Should().BeNull();
+        hosted.Bytes!.Length.Should().BeLessThanOrEqualTo(ImagePayloadLimits.ModelInput.MaxBytes);
+        using var sent = SixLabors.ImageSharp.Image.Load(hosted.Bytes);
+        Math.Max(sent.Width, sent.Height).Should().Be(2048);
+    }
+
+    [Fact]
+    public void ComfyUiInput_ShrinksA6000x4000JpegTo4096_AsJpeg_WhereModelInputUses2048()
+    {
+        var jpeg = AsJpeg(Photograph(6000, 4000, grain: 6, seed: 22));
+
+        var comfy = ImagePayloadNormalizer.Prepare(jpeg, ImagePayloadLimits.ComfyUiInput);
+        var hosted = ImagePayloadNormalizer.Prepare(jpeg, ImagePayloadLimits.ModelInput);
+
+        comfy.Error.Should().BeNull();
+        IsJpeg(comfy.Bytes).Should().BeTrue();
+        comfy.Note.Should().Contain("6000×4000 → 4096×2731").And.EndWith("JPEG");
+        using (var sent = SixLabors.ImageSharp.Image.Load(comfy.Bytes!))
+        {
+            sent.Width.Should().Be(4096);
+            sent.Height.Should().Be(2731);
+        }
+
+        hosted.Error.Should().BeNull();
+        hosted.Bytes!.Length.Should().BeLessThanOrEqualTo(ImagePayloadLimits.ModelInput.MaxBytes);
+        using (var sent = SixLabors.ImageSharp.Image.Load(hosted.Bytes))
+        {
+            sent.Width.Should().Be(2048);
+        }
+    }
+
+    [Fact]
+    public void ComfyUiInput_KeepsAnOpaquePngLossless_WhenItMustShrink()
+    {
+        var png = Photograph(5000, 2000, grain: 4, seed: 23);
+
+        var (bytes, note, error) = ImagePayloadNormalizer.Prepare(png, ImagePayloadLimits.ComfyUiInput);
+
+        error.Should().BeNull();
+        IsPng(bytes).Should().BeTrue("a lossless source must not pick up JPEG artefacts on the way to ComfyUI");
+        note.Should().Contain("5000×2000 → 4096×1638").And.EndWith("PNG");
+
+        var (hostedBytes, _, _) = ImagePayloadNormalizer.Prepare(png, ImagePayloadLimits.ModelInput);
+        IsJpeg(hostedBytes).Should().BeTrue("a hosted model's byte budget still wants an opaque image as JPEG");
+    }
+
+    [Fact]
+    public void ComfyUiInput_TurnsAWebpIntoPng()
+    {
+        using var image = new Image<Rgba32>(64, 48, new Rgba32(10, 120, 200));
+        using var ms = new MemoryStream();
+        image.SaveAsWebp(ms);
+
+        var (bytes, _, error) = ImagePayloadNormalizer.Prepare(ms.ToArray(), ImagePayloadLimits.ComfyUiInput);
+
+        error.Should().BeNull();
+        IsPng(bytes).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PrepareBase64Async_AcceptsPlainBase64AndDataUris_AndRefusesBadBase64()
+    {
+        var png = Encode((i, ms) => i.SaveAsPng(ms));
+        var base64 = Convert.ToBase64String(png);
+
+        (await ImagePayloadNormalizer.PrepareBase64Async(base64, Vision)).Bytes.Should().Equal(png);
+        (await ImagePayloadNormalizer.PrepareBase64Async("data:image/png;base64," + base64, Vision))
+            .Bytes.Should().Equal(png);
+
+        var bad = await ImagePayloadNormalizer.PrepareBase64Async("not base64!", Vision);
+        bad.Bytes.Should().BeNull();
+        bad.Error.Should().Contain("base64");
+    }
+
     [Fact]
     public void OversizedAndNoisy_StepsDownUntilTheBudgetIsMet()
     {

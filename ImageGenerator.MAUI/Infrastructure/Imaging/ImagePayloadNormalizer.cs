@@ -31,7 +31,9 @@ namespace ImageGenerator.MAUI.Infrastructure.Imaging;
 ///    EXIF orientation tag, which sends the model a sideways photo), stripped of the EXIF and XMP
 ///    tags that carry GPS and device details no destination needs, and re-encoded to fit —
 ///    PNG while the image has a pixel that is not fully opaque, JPEG otherwise, because
-///    flattening transparency onto a JPEG's black background invents content the user never had;
+///    flattening transparency onto a JPEG's black background invents content the user never had.
+///    A destination with <see cref="ImagePayloadLimits.PreserveLossless"/> keeps every source
+///    that is not a JPEG in PNG, so a lossless file never picks up compression artefacts;
 ///  - resolution is given up before anything else is thrown away, and when even the smallest step
 ///    cannot reach the budget the caller is told so in words it can act on, rather than sending
 ///    something the endpoint will reject.
@@ -68,6 +70,30 @@ public static class ImagePayloadNormalizer
         ImagePayloadLimits limits,
         CancellationToken cancellationToken = default)
         => Task.Run(() => Prepare(bytes, limits, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// <see cref="PrepareAsync"/> for an input image as a job carries it: base64, optionally as a
+    /// data URI. Bad base64 is an error like an undecodable image, not an exception.
+    /// </summary>
+    public static Task<ImagePayload> PrepareBase64Async(
+        string base64,
+        ImagePayloadLimits limits,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(base64);
+        var comma = base64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? base64.IndexOf(',') : -1;
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(comma >= 0 ? base64[(comma + 1)..] : base64);
+        }
+        catch (FormatException)
+        {
+            return Task.FromResult(ImagePayload.Fail("The input image is not valid base64 — re-add it and try again."));
+        }
+
+        return PrepareAsync(bytes, limits, cancellationToken);
+    }
 
     /// <summary>
     /// Returns the bytes to send with a one-line note saying what was done to them (null when
@@ -166,7 +192,8 @@ public static class ImagePayloadNormalizer
             image.Metadata.XmpProfile = null;
 
             // JPEGs cannot represent transparency, so skip the pixel scan when the source is JPEG.
-            var lossless = info.Metadata.DecodedImageFormat is not JpegFormat && HasTransparency(image);
+            var isJpegSource = info.Metadata.DecodedImageFormat is JpegFormat;
+            var lossless = !isJpegSource && (limits.PreserveLossless || HasTransparency(image));
 
             byte[]? smallest = null;
             foreach (var rung in Rungs(limits))
@@ -303,7 +330,7 @@ public static class ImagePayloadNormalizer
                $"{(encoded.Lossless ? "PNG" : "JPEG")}";
     }
 
-    private static bool IsJpeg(ReadOnlySpan<byte> bytes) =>
+    internal static bool IsJpeg(ReadOnlySpan<byte> bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
 
     private static string SizeOf(long bytes) => bytes switch
@@ -331,11 +358,17 @@ public static class ImagePayloadNormalizer
 /// not ours, and only gets refused when it is also over budget — the one case where reading it is
 /// the only way to make it smaller.
 /// </param>
+/// <param name="PreserveLossless">
+/// True when re-encoding must not add a lossy generation to a lossless source: anything that is not
+/// a JPEG is written as PNG. False writes PNG only while the image has transparency and JPEG
+/// otherwise, which is what a tight byte budget needs.
+/// </param>
 public readonly record struct ImagePayloadLimits(
     int MaxBytes,
     int? MaxDimension = null,
     int JpegQuality = 85,
-    bool RequiresKnownFormat = true)
+    bool RequiresKnownFormat = true,
+    bool PreserveLossless = false)
 {
     /// <summary>
     /// An image attached to a generation model. Hosted models rescale to 1024–2048px internally,
@@ -343,6 +376,23 @@ public readonly record struct ImagePayloadLimits(
     /// keeps a dozen input images from becoming a dozen megabytes of JSON.
     /// </summary>
     public static readonly ImagePayloadLimits ModelInput = new(2 * 1024 * 1024, MaxDimension: 2048);
+
+    /// <summary>
+    /// An image uploaded to the user's own ComfyUI server. The upload is a plain multipart file on
+    /// the local network with no small size cap, and an edit workflow renders at the size of its
+    /// input, so this keeps pixels and quality: up to 4096 px on the long edge, PNG stays PNG, and
+    /// a JPEG that must be re-encoded goes out at near-lossless quality. It is also the most
+    /// generous of the model destinations, which makes it the limit an input image is held to
+    /// while it waits in the list for a model to be picked.
+    /// </summary>
+    public static readonly ImagePayloadLimits ComfyUiInput =
+        new(64 * 1024 * 1024, MaxDimension: 4096, JpegQuality: 95, PreserveLossless: true);
+
+    /// <summary>
+    /// The picture of a queued input image on the generator page. Big enough for a 140 px tile on
+    /// a high-density screen; small enough that a dozen of them cost nothing to decode.
+    /// </summary>
+    public static readonly ImagePayloadLimits Thumbnail = new(1024 * 1024, MaxDimension: 512);
 
     /// <summary>
     /// An image a vision model looks at: half the long edge of <see cref="ModelInput"/>, twice

@@ -8,6 +8,7 @@ using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Core.Domain.Entities;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects.ComfyUi;
+using ImageGenerator.MAUI.Infrastructure.Imaging;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using ImageGenerator.MAUI.Shared.Constants;
 using Microsoft.Extensions.Logging;
@@ -111,6 +112,24 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                     + "gallery image).");
             }
 
+            // Reduced to what this server takes before anything touches the network, so an image
+            // that cannot be sent is reported without a probe or an upload.
+            ImagePayload? inputImage = null;
+            if (needsInputImage)
+            {
+                inputImage = await ImagePayloadNormalizer.PrepareBase64Async(
+                    request.InputImageBase64!, ImagePayloadLimits.ComfyUiInput, cancellationToken);
+                if (inputImage.Bytes is null)
+                {
+                    _logger.LogError("ComfyUI input image unusable Reason={Reason}", inputImage.Error);
+                    return Fail($"The input image cannot be sent: {inputImage.Error}");
+                }
+                if (inputImage.Note is { } note)
+                {
+                    _logger.LogInformation("ComfyUI input image re-encoded {Change}", note);
+                }
+            }
+
             var baseUrl = _uiStateStore.LoadComfyUiBaseUrl() ?? ModelConstants.ComfyUi.DefaultBaseUrl;
             if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
             {
@@ -138,7 +157,7 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             {
                 if (await FailIfUnreachableAsync() is { } unreachable) return unreachable;
                 var upload = await UploadInputImageAsync(
-                    httpClient, baseUri, request.InputImageBase64!, cancellationToken);
+                    httpClient, baseUri, inputImage!.Bytes!, cancellationToken);
                 if (upload.Error is not null) return Fail(upload.Error);
                 inputImageName = upload.Name;
             }
@@ -299,24 +318,19 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
     /// exactly the string a LoadImage node's image input resolves.
     /// </summary>
     private async Task<(string? Name, string? Error)> UploadInputImageAsync(
-        HttpClient httpClient, Uri baseUri, string imageBase64, CancellationToken ct)
+        HttpClient httpClient, Uri baseUri, byte[] imageBytes, CancellationToken ct)
     {
-        byte[] imageBytes;
-        try
-        {
-            imageBytes = Convert.FromBase64String(imageBase64);
-        }
-        catch (FormatException ex)
-        {
-            _logger.LogError(ex, "ComfyUI input image is not valid base64");
-            return (null, "The attached input image could not be decoded — re-add it and try again.");
-        }
+        // The normalizer hands over a PNG or a JPEG; the name and type say which, so the file
+        // on the server is what it claims to be.
+        var (extension, mediaType) = ImagePayloadNormalizer.IsJpeg(imageBytes)
+            ? ("jpg", "image/jpeg")
+            : ("png", "image/png");
 
         // Unique per run: a fixed name + overwrite would race concurrent jobs on the server.
-        var fileName = $"emberforge_{Guid.NewGuid():N}.png";
+        var fileName = $"emberforge_{Guid.NewGuid():N}.{extension}";
         using var content = new MultipartFormDataContent();
         var imageContent = new ByteArrayContent(imageBytes);
-        imageContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        imageContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mediaType);
         content.Add(imageContent, "image", fileName);
         content.Add(new StringContent("input"), "type");
         content.Add(new StringContent("true"), "overwrite");

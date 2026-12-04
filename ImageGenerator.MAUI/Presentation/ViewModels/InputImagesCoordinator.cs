@@ -12,9 +12,11 @@ namespace ImageGenerator.MAUI.Presentation.ViewModels;
 /// Sub-VM that owns the image-prompt collection and the sticky-AR state machine.
 /// Created and held by GeneratorViewModel; bound from the Input Image card on MainPage.
 ///
-/// Intake: every file arriving through either entry point is shrunk to a payload a hosted API
-/// takes (<see cref="ImagePayloadLimits.ModelInput"/>) before it joins the collection, so nothing
-/// downstream ever sees a 36 MB photo.
+/// Intake: every file arriving through either entry point is checked and held to
+/// <see cref="ImagePayloadLimits.ComfyUiInput"/>, the most generous destination, before it joins
+/// the collection: a file that fits stays byte-identical, a 36 MB photo becomes 4096 px. The model
+/// is not known yet, so each image service reduces the image further at send time to what its
+/// destination takes (hosted models: <see cref="ImagePayloadLimits.ModelInput"/>).
 ///
 /// AR sticky: tracks the user's last explicit AR pick so a model swap that lands on a model
 /// supporting it can restore it; also auto-switches AR to "match_input_image" on 0→1 image
@@ -232,8 +234,8 @@ public sealed partial class InputImagesCoordinator : ObservableObject
     }
 
     /// <summary>
-    /// Shared tail of both add paths: reduce the file to a payload a hosted model can take, queue
-    /// it (which mirrors it into the parameters), report. A file nothing can decode is refused here,
+    /// Shared tail of both add paths: hold the file to the intake limit, queue it (which mirrors
+    /// it into the parameters), report. A file nothing can decode is refused here,
     /// while the user is still looking at the picker, rather than at generate time as a provider
     /// error nobody recognises.
     ///
@@ -247,7 +249,7 @@ public sealed partial class InputImagesCoordinator : ObservableObject
         Func<string> addedMessage,
         StatusKind kind)
     {
-        var prepared = await ImagePayloadNormalizer.PrepareAsync(imageBytes, ImagePayloadLimits.ModelInput);
+        var prepared = await ImagePayloadNormalizer.PrepareAsync(imageBytes, ImagePayloadLimits.ComfyUiInput);
         if (prepared.Bytes is null)
         {
             _setStatus(prepared.Error!, StatusKind.Error);
@@ -256,7 +258,7 @@ public sealed partial class InputImagesCoordinator : ObservableObject
 
         SelectedImages.Add(new InputImageItem(
             Convert.ToBase64String(prepared.Bytes),
-            PreviewFor(prepared.Bytes),
+            await PreviewForAsync(prepared.Bytes),
             fileName,
             sourcePath));
 
@@ -272,16 +274,22 @@ public sealed partial class InputImagesCoordinator : ObservableObject
     }
 
     /// <summary>
-    /// Thumbnail made from the bytes that will actually be sent rather than from the original file,
-    /// so the list never decodes a 36 MB photo to draw a 40-pixel square. A thumbnail that cannot be
+    /// The tile's picture: a <see cref="ImagePayloadLimits.Thumbnail"/> of the queued image, so the
+    /// list never decodes a 4096 px image to draw a 140-pixel square. A thumbnail that cannot be
     /// made must not cost the user the attachment, so failure here is swallowed on purpose: the
     /// image stays queued, only its picture is missing.
     /// </summary>
-    private ImageSource? PreviewFor(byte[] bytes)
+    private async Task<ImageSource?> PreviewForAsync(byte[] bytes)
     {
         try
         {
-            return ImageSource.FromStream(() => new MemoryStream(bytes));
+            var thumbnail = await ImagePayloadNormalizer.PrepareAsync(bytes, ImagePayloadLimits.Thumbnail);
+            if (thumbnail.Bytes is not { } thumbnailBytes)
+            {
+                _logger.LogWarning("Input image thumbnail failed Bytes={Bytes} Reason={Reason}", bytes.Length, thumbnail.Error);
+                return null;
+            }
+            return ImageSource.FromStream(() => new MemoryStream(thumbnailBytes));
         }
         catch (Exception ex)
         {

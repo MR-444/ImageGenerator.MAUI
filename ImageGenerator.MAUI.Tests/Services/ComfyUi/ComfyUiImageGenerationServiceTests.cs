@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Moq.Protected;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Processing;
 
 namespace ImageGenerator.MAUI.Tests.Services.ComfyUi;
 
@@ -35,6 +37,8 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
     private readonly Mock<IComfyUiAuthStore> _authStore = new();
     private readonly List<HttpRequestMessage> _requests = [];
     private readonly List<string> _requestBodies = [];
+    // The file part of each POST /upload/image, read as bytes: the string bodies above mangle binary.
+    private readonly List<(byte[] Bytes, string? FileName, string? MediaType)> _uploads = [];
     private readonly ListLogger<ComfyUiImageGenerationService> _logger = new();
     private readonly string _workflowDir;
     private readonly ComfyUiImageGenerationService _service;
@@ -70,6 +74,14 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
             {
                 _requests.Add(req);
                 _requestBodies.Add(req.Content?.ReadAsStringAsync().Result ?? string.Empty);
+                if (req.Content is MultipartFormDataContent multipart)
+                {
+                    var file = multipart.Single(part => part.Headers.ContentDisposition?.Name == "image");
+                    _uploads.Add((
+                        file.ReadAsByteArrayAsync().Result,
+                        file.Headers.ContentDisposition!.FileName,
+                        file.Headers.ContentType?.MediaType));
+                }
             })
             .ReturnsAsync((HttpRequestMessage req, CancellationToken _) => Route(req));
 
@@ -742,12 +754,60 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         }
         """;
 
-    private ImageGenerationParameters UpscaleParameters(bool withImage = true)
+    private ImageGenerationParameters UpscaleParameters(bool withImage = true, byte[]? image = null)
     {
         File.WriteAllText(Path.Combine(_workflowDir, "Upscale Flow.json"), UpscaleTemplate);
         var parameters = Parameters(json: false, model: "comfyui/Upscale Flow");
-        if (withImage) parameters.ImagePrompts.Add(Convert.ToBase64String(new byte[] { 1, 2, 3 }));
+        if (withImage) parameters.ImagePrompts.Add(Convert.ToBase64String(image ?? Picture(8, 8, png: true)));
         return parameters;
+    }
+
+    private static byte[] Picture(int width, int height, bool png)
+    {
+        using var image = new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(width, height);
+        image.Mutate(x => x.BackgroundColor(SixLabors.ImageSharp.Color.SeaGreen));
+        using var ms = new MemoryStream();
+        if (png) image.SaveAsPng(ms);
+        else image.SaveAsJpeg(ms);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task LoadImageWorkflow_UploadsA2512PngByteIdentical()
+    {
+        var png = Picture(2512, 1680, png: true);
+
+        var result = await _service.GenerateImageAsync(UpscaleParameters(image: png));
+
+        result.ImageData.Should().NotBeNull();
+        var upload = _uploads.Should().ContainSingle().Subject;
+        upload.Bytes.Should().Equal(png, "an edit renders at its input's size; a hosted model's 2048 px cap does not apply here");
+        upload.FileName.Should().EndWith(".png");
+        upload.MediaType.Should().Be("image/png");
+    }
+
+    [Fact]
+    public async Task LoadImageWorkflow_ShrinksALargeJpegTo4096_AndUploadsItAsJpeg()
+    {
+        var result = await _service.GenerateImageAsync(UpscaleParameters(image: Picture(6000, 4000, png: false)));
+
+        result.ImageData.Should().NotBeNull();
+        var upload = _uploads.Should().ContainSingle().Subject;
+        upload.FileName.Should().EndWith(".jpg");
+        upload.MediaType.Should().Be("image/jpeg");
+        using var sent = SixLabors.ImageSharp.Image.Load(upload.Bytes);
+        sent.Width.Should().Be(4096);
+        sent.Height.Should().Be(2731);
+    }
+
+    [Fact]
+    public async Task LoadImageWorkflow_WithAnImageNothingCanDecode_FailsWithoutAnyHttp()
+    {
+        var result = await _service.GenerateImageAsync(UpscaleParameters(image: [1, 2, 3]));
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("input image cannot be sent");
+        _requests.Should().BeEmpty("an unusable image must not touch the server");
     }
 
     [Fact]

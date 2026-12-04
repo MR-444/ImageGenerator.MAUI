@@ -6,9 +6,12 @@ using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Core.Domain.Entities;
 using ImageGenerator.MAUI.Infrastructure.External.Replicate;
 using ImageGenerator.MAUI.Infrastructure.External.Replicate.Interfaces;
+using ImageGenerator.MAUI.Infrastructure.Imaging;
 using ImageGenerator.MAUI.Shared.Constants;
 using ImageGenerator.MAUI.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace ImageGenerator.MAUI.Tests.Services.Replicate;
 
@@ -17,6 +20,17 @@ public class ReplicateImageGenerationServiceTests
     private readonly Mock<IReplicateApi> _mockReplicateApi;
     private readonly Mock<HttpMessageHandler> _mockHttpMessageHandler;
     private readonly ReplicateImageGenerationService _service;
+
+    /// <summary>A real image well inside every budget, so it goes out as the same string.</summary>
+    private static readonly string TinyPngBase64 = Convert.ToBase64String(Png(4, 4));
+
+    private static byte[] Png(int width, int height)
+    {
+        using var image = new Image<Rgba32>(width, height, new Rgba32(200, 40, 40));
+        using var ms = new MemoryStream();
+        image.SaveAsPng(ms);
+        return ms.ToArray();
+    }
 
     public ReplicateImageGenerationServiceTests()
     {
@@ -39,7 +53,7 @@ public class ReplicateImageGenerationServiceTests
             Prompt = "A test image",
             ApiToken = "test-token"
         };
-        parameters.ImagePrompts.Add("test-base64-data");
+        parameters.ImagePrompts.Add(TinyPngBase64);
 
         StubHappyPath();
 
@@ -49,7 +63,7 @@ public class ReplicateImageGenerationServiceTests
             "Bearer test-token",
             parameters.Model,
             It.Is<ReplicatePredictionRequest>(req =>
-                HasImagesArrayWithUri(req, "data:image/png;base64,test-base64-data")),
+                HasImagesArrayWithUri(req, "data:image/png;base64," + TinyPngBase64)),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -213,6 +227,56 @@ public class ReplicateImageGenerationServiceTests
             },
             new Refit.RefitSettings());
 
+    [Fact]
+    public async Task GenerateImageAsync_ShrinksALargeInputImage_ToTheHostedModelBudget()
+    {
+        var parameters = new ImageGenerationParameters
+        {
+            Model = ModelConstants.Flux.Klein4b,
+            Prompt = "A test image",
+            ApiToken = "test-token"
+        };
+        var large = Convert.ToBase64String(Png(2512, 1680));
+        parameters.ImagePrompts.Add(large);
+        ReplicatePredictionRequest? sent = null;
+        StubHappyPath();
+        _mockReplicateApi
+            .Setup(x => x.CreatePredictionAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ReplicatePredictionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, ReplicatePredictionRequest, CancellationToken>((_, _, req, _) => sent = req)
+            .ReturnsAsync(new ReplicatePredictionResponse { Id = "test-id", Status = "starting" });
+
+        await _service.GenerateImageAsync(parameters);
+
+        sent.Should().NotBeNull();
+        var uri = (InputOf(sent!)["images"] as string[])!.Single();
+        var bytes = Convert.FromBase64String(uri[(uri.IndexOf(',') + 1)..]);
+        bytes.Length.Should().BeLessThanOrEqualTo(ImagePayloadLimits.ModelInput.MaxBytes);
+        using var decoded = SixLabors.ImageSharp.Image.Load(bytes);
+        Math.Max(decoded.Width, decoded.Height).Should().Be(2048);
+        parameters.ImagePrompts.Should().Equal([large], "the job's own parameters are not rewritten");
+    }
+
+    [Fact]
+    public async Task GenerateImageAsync_RefusesAnInputImageThatIsNotAnImage_WithoutCallingReplicate()
+    {
+        var parameters = new ImageGenerationParameters
+        {
+            Model = ModelConstants.Flux.Klein4b,
+            Prompt = "A test image",
+            ApiToken = "test-token"
+        };
+        parameters.ImagePrompts.Add(Convert.ToBase64String(new byte[] { 1, 2, 3 }));
+
+        var result = await _service.GenerateImageAsync(parameters);
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("input image 1").And.Contain("nothing was billed");
+        _mockReplicateApi.Verify(x => x.CreatePredictionAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ReplicatePredictionRequest>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static bool HasImagesArrayWithUri(ReplicatePredictionRequest req, string uri)
     {
         var dict = (Dictionary<string, object?>)req.Input;
@@ -248,7 +312,7 @@ public class ReplicateImageGenerationServiceTests
             GptQuality = "xhigh",
             GptComplexity = "low"
         };
-        parameters.ImagePrompts.Add("test-base64-data");
+        parameters.ImagePrompts.Add(TinyPngBase64);
 
         StubHappyPath();
 

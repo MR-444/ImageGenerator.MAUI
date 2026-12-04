@@ -3,6 +3,7 @@ using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Core.Domain.Entities;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
 using ImageGenerator.MAUI.Infrastructure.External.Replicate.Interfaces;
+using ImageGenerator.MAUI.Infrastructure.Imaging;
 using Microsoft.Extensions.Logging;
 
 
@@ -51,7 +52,11 @@ public sealed class ReplicateImageGenerationService : IImageGenerationService
             if (ValueOutsideTheModelVocabulary(parameters, caps) is { } offVocabulary)
                 return Refused(parameters.Model, $"it does not accept {offVocabulary}");
 
-            var imageModel = _registry.PayloadFor(parameters.Model).Build(parameters);
+            var sent = await WithHostedInputImagesAsync(parameters, caps, cancellationToken);
+            if (sent.Error is not null)
+                return Refused(parameters.Model, sent.Error);
+
+            var imageModel = _registry.PayloadFor(parameters.Model).Build(sent.Parameters!);
 
             var finalResponse = await CallReplicateModelAsync(parameters, imageModel, cancellationToken);
 
@@ -121,6 +126,43 @@ public sealed class ReplicateImageGenerationService : IImageGenerationService
         var message = $"{modelId}: {because}. No request was sent, so nothing was billed.";
         _logger.LogWarning("Refused Replicate call: {Message}", message);
         return new GeneratedImage { Message = message, ImageData = null };
+    }
+
+    /// <summary>
+    /// The parameters with every input image reduced to what a hosted model takes
+    /// (<see cref="ImagePayloadLimits.ModelInput"/>): the list holds them at the size a local
+    /// ComfyUI server takes, which as a data URI inside a JSON body is far more than any hosted
+    /// endpoint wants. An image that already fits is sent as the same string, and the caller's
+    /// parameters stay as they are. A model that takes no input image is left alone: its
+    /// descriptor sends none.
+    /// </summary>
+    private async Task<(ImageGenerationParameters? Parameters, string? Error)> WithHostedInputImagesAsync(
+        ImageGenerationParameters parameters, ModelCapabilities caps, CancellationToken ct)
+    {
+        if (parameters.ImagePrompts.Count == 0 || !caps.ImagePrompt)
+            return (parameters, null);
+
+        var sent = parameters.Clone();
+        sent.ImagePrompts.Clear();
+        for (var i = 0; i < parameters.ImagePrompts.Count; i++)
+        {
+            var original = parameters.ImagePrompts[i];
+            var prepared = await ImagePayloadNormalizer.PrepareBase64Async(original, ImagePayloadLimits.ModelInput, ct);
+            if (prepared.Bytes is null)
+                return (null, $"input image {i + 1} cannot be sent ({prepared.Error})");
+
+            if (prepared.Note is { } note)
+            {
+                _logger.LogInformation(
+                    "Input image {Index} re-encoded for Model={Model} {Change}", i + 1, parameters.Model, note);
+                sent.ImagePrompts.Add(Convert.ToBase64String(prepared.Bytes));
+            }
+            else
+            {
+                sent.ImagePrompts.Add(original);
+            }
+        }
+        return (sent, null);
     }
 
     /// <summary>
