@@ -127,6 +127,30 @@ public static class ComfyUiWorkflowPatcher
     }
 
     /// <summary>
+    /// True when an input image reaches an input named <c>image_&lt;k&gt;</c> (a conditioning
+    /// node's reference images), directly or through nodes in between such as an upscaler: the
+    /// workflow edits its input images rather than using one as a starting latent (img2img) or
+    /// upscaling it. A probe, so it never throws; UI-format saves and unparseable files report false.
+    /// </summary>
+    public static bool TakesReferenceImages(string templateJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(templateJson) is not JsonObject root || root["nodes"] is JsonArray)
+                return false;
+
+            return LinksFromInputImages(CollectNodes(root)).Any(link => IsImageSlotKey(link.InputKey));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsImageSlotKey(string key) =>
+        key.StartsWith("image_", StringComparison.Ordinal) && int.TryParse(key["image_".Length..], out _);
+
+    /// <summary>
     /// Every link reachable downstream of the LoadImage nodes, as the consuming node and the input
     /// it arrives at. Each node is walked once, so cycles cannot loop.
     /// </summary>

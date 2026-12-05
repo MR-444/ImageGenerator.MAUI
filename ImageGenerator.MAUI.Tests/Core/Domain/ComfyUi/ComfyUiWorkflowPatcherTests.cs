@@ -400,6 +400,44 @@ public class ComfyUiWorkflowPatcherTests
     }
 
     [Fact]
+    public void TakesReferenceImages_TrueWhenAnInputImageReachesAnImageKInput()
+    {
+        // Edit: the image goes straight into the conditioning's reference input.
+        ComfyUiWorkflowPatcher.TakesReferenceImages(
+            """
+            {
+              "5": { "class_type": "EditConditioning", "inputs": { "image_1": ["12", 0] } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } }
+            }
+            """).Should().BeTrue();
+
+        // Edit with an upscaler in front: the path runs through two nodes first.
+        ComfyUiWorkflowPatcher.TakesReferenceImages(
+            """
+            {
+              "5": { "class_type": "EditConditioning", "inputs": { "image_1": ["17", 0] } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "16": { "class_type": "ImageUpscaleWithModel", "inputs": { "image": ["12", 0] } },
+              "17": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["16", 0] } }
+            }
+            """).Should().BeTrue();
+
+        // Img2img: the image becomes the starting latent; no reference input.
+        ComfyUiWorkflowPatcher.TakesReferenceImages(
+            """
+            {
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0] } },
+              "17": { "class_type": "VAEEncode", "inputs": { "pixels": ["15", 0] } },
+              "10": { "class_type": "SamplerCustomAdvanced", "inputs": { "latent_image": ["17", 0] } }
+            }
+            """).Should().BeFalse();
+
+        ComfyUiWorkflowPatcher.TakesReferenceImages(PlainTemplate).Should().BeFalse();
+        ComfyUiWorkflowPatcher.TakesReferenceImages("not json").Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolutionSlot_PresentOnlyWithAResolutionSelector_WithItsHighestLiteralMegapixels()
     {
         ComfyUiWorkflowPatcher.FindResolutionSlot(PlainTemplate).Should().BeNull(

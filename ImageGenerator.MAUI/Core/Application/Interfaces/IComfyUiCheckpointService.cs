@@ -37,6 +37,13 @@ public interface IComfyUiCheckpointService
     Task<int> GetWorkflowInputImageCountAsync(string workflowName, CancellationToken ct = default);
 
     /// <summary>
+    /// True when the workflow's input images reach an <c>image_&lt;k&gt;</c> input, i.e. it edits
+    /// them (see <c>ComfyUiWorkflowPatcher.TakesReferenceImages</c>). False on missing or
+    /// unreadable files.
+    /// </summary>
+    Task<bool> GetWorkflowTakesReferenceImagesAsync(string workflowName, CancellationToken ct = default);
+
+    /// <summary>
     /// The workflow's resolution slot (its ResolutionSelector, or else the single node scaling its
     /// input image, with the megapixels it was exported with), or null when it has none: the UI
     /// hides the aspect-ratio and megapixel pickers then. See

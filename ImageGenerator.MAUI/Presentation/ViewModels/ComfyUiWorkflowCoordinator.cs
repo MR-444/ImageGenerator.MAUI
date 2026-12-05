@@ -311,6 +311,14 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     }
 
     /// <summary>
+    /// True when the selected ComfyUI workflow edits its input images (they reach an
+    /// <c>image_&lt;k&gt;</c> input), as opposed to img2img or upscaling. Gates the edit helper,
+    /// whose instruction caption only an edit understands.
+    /// </summary>
+    [ObservableProperty]
+    private bool _takesReferenceImages;
+
+    /// <summary>
     /// A ComfyUI workflow containing a LoadImage node consumes an input image (img2img /
     /// upscale) — raise the provider's static capabilities for it so the Input Image card
     /// appears and the gallery's "Use as input" flow works.
@@ -321,10 +329,19 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         try
         {
             // Non-ComfyUI models: the registry capabilities applied above are already final.
-            if (!ModelConstants.ComfyUi.IsId(modelValue)) return;
+            if (!ModelConstants.ComfyUi.IsId(modelValue))
+            {
+                DispatchToUi(() =>
+                {
+                    if (version == _inputImageRefreshVersion) TakesReferenceImages = false;
+                });
+                return;
+            }
 
             var workflowName = ModelConstants.ComfyUi.WorkflowName(modelValue!);
             var inputImageCount = await _checkpointService.GetWorkflowInputImageCountAsync(workflowName);
+            var takesReferenceImages = inputImageCount > 0
+                && await _checkpointService.GetWorkflowTakesReferenceImagesAsync(workflowName);
             if (version != _inputImageRefreshVersion) return;
 
             // This probe owns the ComfyUI image-cap truncation RefreshCapabilities deferred:
@@ -343,6 +360,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
                     _capsSetter(_capsAccessor() with { ImagePrompt = true, MaxImageInputs = inputImageCount });
                 }
                 _truncateInputImages(inputImageCount);
+                TakesReferenceImages = takesReferenceImages;
             });
         }
         catch (Exception ex)

@@ -130,11 +130,13 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
 
     /// <summary>
     /// The edit helper writes the caption format of an image model run on the user's ComfyUI server,
-    /// so it is offered for ComfyUI workflows only, and only once there is an image to edit.
+    /// so it is offered for ComfyUI workflows that edit their input images (not img2img or
+    /// upscaling), and only once there is an image to edit.
     /// </summary>
     public bool ShowEditHelper =>
         EditCaption is not null
         && ModelConstants.ComfyUi.IsId(Parameters.Model)
+        && ComfyUi.TakesReferenceImages
         && InputImages.InputImageCount > 0;
 
     [ObservableProperty]
@@ -410,6 +412,11 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
             applyResolutionOptions: (options, workflowDefault) =>
                 Pickers.ApplyResolutionOptions(options, Parameters.Model, workflowDefault),
             comfyUiLoraService: comfyUiLoraService);
+        ComfyUi.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ComfyUiWorkflowCoordinator.TakesReferenceImages))
+                OnPropertyChanged(nameof(ShowEditHelper));
+        };
 
         ProviderFilter = new ProviderFilterCoordinator(
             initialSeeds: _registry.Seeds,

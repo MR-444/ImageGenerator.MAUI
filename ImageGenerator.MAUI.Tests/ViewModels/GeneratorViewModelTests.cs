@@ -1911,6 +1911,25 @@ public partial class GeneratorViewModelTests
             .Setup(s => s.GetWorkflowResolutionSlotAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slot);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ComfyWorkflow_TakesReferenceImages_FollowsTheWorkflowProbe(bool edits)
+    {
+        _mockCheckpointService
+            .Setup(s => s.GetWorkflowInputImageCountAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        _mockCheckpointService
+            .Setup(s => s.GetWorkflowTakesReferenceImagesAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(edits);
+
+        SelectComfyWorkflow();
+        _viewModel.ComfyUi.TakesReferenceImages.Should().Be(edits);
+
+        SelectIdeogramTurbo();
+        _viewModel.ComfyUi.TakesReferenceImages.Should().BeFalse("only a ComfyUI workflow edits through image_k");
+    }
+
     // --- ComfyUI img2img strength (the workflow's single literal denoise) --------------------
 
     private void SetupDenoiseSlot(double? baked) =>

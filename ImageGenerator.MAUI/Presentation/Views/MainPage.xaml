@@ -206,8 +206,8 @@
                             </HorizontalStackLayout>
 
                             <!-- Edit helper: the short request in the prompt box becomes an instruction
-                                 caption, in place, so it can be read before Generate. ComfyUI workflows
-                                 with an input image only (see ShowEditHelper). -->
+                                 caption, in place, so it can be read before Generate. ComfyUI edit
+                                 workflows with an input image only (see ShowEditHelper). -->
                             <VerticalStackLayout Spacing="6" IsVisible="{Binding ShowEditHelper}"
                                                  AutomationId="EditHelperSection">
                                 <Label Text="Edit helper" Style="{StaticResource FieldLabel}" />

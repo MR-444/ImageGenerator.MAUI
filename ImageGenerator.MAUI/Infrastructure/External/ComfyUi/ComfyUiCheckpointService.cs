@@ -87,6 +87,27 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
         }
     }
 
+    public async Task<bool> GetWorkflowTakesReferenceImagesAsync(string workflowName, CancellationToken ct = default)
+    {
+        try
+        {
+            var path = Path.Combine(_workflowsDirectory, workflowName + ".json");
+            if (!File.Exists(path)) return false;
+
+            var template = await File.ReadAllTextAsync(path, ct);
+            return ComfyUiWorkflowPatcher.TakesReferenceImages(template);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ComfyUI workflow reference-image probe failed Workflow={Workflow}", workflowName);
+            return false;
+        }
+    }
+
     public async Task<ComfyUiResolutionSlot?> GetWorkflowResolutionSlotAsync(
         string workflowName, CancellationToken ct = default)
     {
