@@ -128,6 +128,51 @@ public sealed class ModelPickersCoordinator
             ImageGenerationParameters.DefaultGptComplexity, v => Parameters.GptComplexity = v);
     }
 
+    /// <summary>
+    /// Replaces the resolution list once a workflow probe knows it (a ComfyUI workflow's own
+    /// megapixel range), after <see cref="ApplyCapabilities"/> applied the static one. Null or
+    /// empty clears the value, so a picker that has nothing to patch sends nothing. A value saved
+    /// for this model that only the new list offers wins over the current one: the static list
+    /// could not restore it. With a <paramref name="workflowDefault"/> (a size the workflow ties to
+    /// its input image) the value is this model's saved pick or that default, never one carried
+    /// over from another model. Not persisted: a fallback is not a pick.
+    /// </summary>
+    public void ApplyResolutionOptions(
+        IReadOnlyList<string>? options, string? modelValue, string? workflowDefault = null)
+    {
+        var staticOptions = Resolution.Options.ToList();
+        Resolution.SetOptions(options);
+        var offered = Resolution.Options;
+        if (offered.Count == 0)
+        {
+            Parameters.Resolution = string.Empty;
+            return;
+        }
+
+        var current = Parameters.Resolution;
+        var saved = _uiStateStore.LoadResolution(modelValue);
+        var savedOffered = saved is not null && offered.Contains(saved);
+        string target;
+        if (workflowDefault is not null && offered.Contains(workflowDefault))
+        {
+            target = savedOffered ? saved! : workflowDefault;
+        }
+        else
+        {
+            target =
+                savedOffered && !staticOptions.Contains(saved!) ? saved! :
+                offered.Contains(current) ? current :
+                savedOffered ? saved! :
+                offered[0];
+        }
+        _logger.LogDebug(
+            "ApplyResolutionOptions({Model}): current=\"{Current}\" saved=\"{Saved}\" -> \"{Target}\" ({Count} options)",
+            modelValue, current, saved, target, offered.Count);
+        Parameters.Resolution = target;
+        // SetOptions may have dropped the shown value even when Parameters kept it.
+        Resolution.Show(target);
+    }
+
     /// <summary>Shows every value Parameters holds, e.g. after the instance was replaced.</summary>
     public void ShowAll()
     {

@@ -87,6 +87,28 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
         }
     }
 
+    public async Task<ComfyUiResolutionSlot?> GetWorkflowResolutionSlotAsync(
+        string workflowName, CancellationToken ct = default)
+    {
+        try
+        {
+            var path = Path.Combine(_workflowsDirectory, workflowName + ".json");
+            if (!File.Exists(path)) return null;
+
+            var template = await File.ReadAllTextAsync(path, ct);
+            return ComfyUiWorkflowPatcher.FindResolutionSlot(template);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ComfyUI workflow resolution probe failed Workflow={Workflow}", workflowName);
+            return null;
+        }
+    }
+
     public async Task<bool> GetWorkflowIsKrea2Async(string workflowName, CancellationToken ct = default)
     {
         try

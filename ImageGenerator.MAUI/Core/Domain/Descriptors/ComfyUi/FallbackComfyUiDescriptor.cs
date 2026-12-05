@@ -32,6 +32,35 @@ public sealed class FallbackComfyUiDescriptor : IPayloadBuilder, ICapabilityProv
     private static readonly string[] MegapixelOptions =
         ["1.0 MP", "0.5 MP", "1.5 MP", "2.0 MP", "3.0 MP", "4.0 MP"];
 
+    // Above 4 MP many models fall apart, so these are offered only up to the megapixels a
+    // workflow was exported with (MegapixelOptionsFor). 16 is ResolutionSelector's maximum.
+    private static readonly double[] HighMegapixels = [6, 8, 12, 16];
+    private const double StandardMaxMegapixels = 4;
+    private const double SelectorMaxMegapixels = 16;
+
+    /// <summary>
+    /// The megapixel options for a workflow whose ResolutionSelector was exported at
+    /// <paramref name="bakedMegapixels"/>: the standard list up to 4 MP, plus the higher values up
+    /// to the baked one (the baked value itself included). Render time grows faster than the pixel
+    /// count, so options above 4 MP carry a "slow" note; the leading number still parses.
+    /// </summary>
+    internal static IReadOnlyList<string> MegapixelOptionsFor(double? bakedMegapixels)
+    {
+        if (bakedMegapixels is not { } baked || baked <= StandardMaxMegapixels) return MegapixelOptions;
+
+        var ceiling = Math.Min(baked, SelectorMaxMegapixels);
+        var high = HighMegapixels.Where(mp => mp <= ceiling).ToList();
+        if (!high.Contains(ceiling)) high.Add(ceiling);
+        return [.. MegapixelOptions, .. high.Select(FormatHighMegapixels)];
+    }
+
+    /// <summary>The option in <paramref name="options"/> for <paramref name="megapixels"/>, or null.</summary>
+    internal static string? MegapixelOption(IReadOnlyList<string> options, double? megapixels) =>
+        megapixels is { } mp ? options.FirstOrDefault(opt => ParseMegapixels(opt) == mp) : null;
+
+    private static string FormatHighMegapixels(double mp) =>
+        mp.ToString("0.0", CultureInfo.InvariantCulture) + (mp >= 12 ? " MP (very slow)" : " MP (slow)");
+
     public string ModelId => "_fallback_comfyui";
 
     public ModelCapabilities Capabilities => new(
@@ -106,7 +135,7 @@ public sealed class FallbackComfyUiDescriptor : IPayloadBuilder, ICapabilityProv
         if (!meta.TryGetValue("Megapixels", out var raw)
             || !double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var mp))
             return null;
-        return MegapixelOptions.FirstOrDefault(opt => ParseMegapixels(opt) == mp);
+        return MegapixelOptionsFor(SelectorMaxMegapixels).FirstOrDefault(opt => ParseMegapixels(opt) == mp);
     }
 
     /// <summary>"1.5 MP" → 1.5; anything unparseable → null (the workflow keeps its own value).</summary>

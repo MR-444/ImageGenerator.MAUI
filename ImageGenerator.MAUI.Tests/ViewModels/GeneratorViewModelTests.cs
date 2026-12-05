@@ -49,6 +49,11 @@ public partial class GeneratorViewModelTests
         _mockCatalogCoordinator = new Mock<IModelCatalogCoordinator>();
         _mockPromptBatchParser = new Mock<IPromptBatchParser>();
         _mockCheckpointService = new Mock<IComfyUiCheckpointService>();
+        // The common text-to-image shape: a ResolutionSelector exported at 4 MP, so the pickers
+        // keep the standard list. Tests of the other shapes override it.
+        _mockCheckpointService
+            .Setup(s => s.GetWorkflowResolutionSlotAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ComfyUiResolutionSlot(4.0));
         _mockLoraService = new Mock<IComfyUiLoraService>();
         _mockGalleryService = new Mock<IGalleryService>();
         _mockFolderPicker = new Mock<IFolderPicker>();
@@ -1894,6 +1899,110 @@ public partial class GeneratorViewModelTests
         _viewModel.LoadSavedUiState();
 
         _viewModel.Parameters.Model.Should().Be(ComfyModelId);
+        _viewModel.Parameters.Resolution.Should().Be("2.0 MP");
+    }
+
+    // --- ComfyUI resolution slot (ResolutionSelector) ----------------------------------------
+    // Both pickers patch a ResolutionSelector only. A workflow without one sizes itself, so the
+    // pickers hide and no megapixels are sent; one exported above 4 MP offers values up to its own.
+
+    private void SetupResolutionSlot(ComfyUiResolutionSlot? slot) =>
+        _mockCheckpointService
+            .Setup(s => s.GetWorkflowResolutionSlotAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+    [Fact]
+    public void ComfyWorkflow_WithoutResolutionSelector_HidesBothPickersAndSendsNoMegapixels()
+    {
+        SetupResolutionSlot(null);
+
+        SelectComfyWorkflow();
+
+        _viewModel.Capabilities.AspectRatio.Should().BeFalse();
+        _viewModel.SupportsResolution.Should().BeFalse();
+        _viewModel.Pickers.Resolution.Options.Should().BeEmpty();
+        _viewModel.Parameters.Resolution.Should().BeEmpty(
+            "a megapixel value nothing patches must not reach the request or the metadata");
+        _mockUiStateStore.Verify(s => s.PersistResolution(It.IsAny<string>(), It.IsAny<string?>()), Times.Never,
+            "hiding the picker is not a user pick");
+    }
+
+    [Fact]
+    public void ComfyWorkflow_WithoutResolutionSelector_ThenAWorkflowWithOne_ShowsThePickersAgain()
+    {
+        SetupResolutionSlot(null);
+        SelectComfyWorkflow();
+        SelectIdeogramTurbo();
+        SetupResolutionSlot(new ComfyUiResolutionSlot(4.0));
+
+        SelectComfyWorkflow();
+
+        _viewModel.Capabilities.AspectRatio.Should().BeTrue();
+        _viewModel.SupportsResolution.Should().BeTrue();
+        _viewModel.Parameters.Resolution.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ComfyWorkflow_ScalingItsInputImage_ShowsOnlyMegapixelsAtItsOwnValue()
+    {
+        // A 1.0 MP pick carried over from another workflow must not shrink an img2img job.
+        _viewModel.Parameters.Resolution = "1.0 MP";
+        SetupResolutionSlot(new ComfyUiResolutionSlot(4.0, HasAspectRatio: false));
+
+        SelectComfyWorkflow();
+
+        _viewModel.Capabilities.AspectRatio.Should().BeFalse("the input image sets the aspect ratio");
+        _viewModel.SupportsResolution.Should().BeTrue();
+        _viewModel.Parameters.Resolution.Should().Be("4.0 MP");
+    }
+
+    [Fact]
+    public void ComfyWorkflow_ScalingItsInputImage_RestoresTheSavedPick()
+    {
+        SetupResolutionSlot(new ComfyUiResolutionSlot(4.0, HasAspectRatio: false));
+        _mockUiStateStore.Setup(s => s.LoadResolution(ComfyModelId)).Returns("2.0 MP");
+
+        SelectComfyWorkflow();
+
+        _viewModel.Parameters.Resolution.Should().Be("2.0 MP");
+    }
+
+    [Fact]
+    public void ComfyWorkflow_ExportedAt4MP_KeepsTheStandardMegapixelList()
+    {
+        SetupResolutionSlot(new ComfyUiResolutionSlot(4.0));
+
+        SelectComfyWorkflow();
+
+        _viewModel.Pickers.Resolution.Options.Should().Equal(
+            "1.0 MP", "0.5 MP", "1.5 MP", "2.0 MP", "3.0 MP", "4.0 MP");
+    }
+
+    [Fact]
+    public void ComfyWorkflow_ExportedAbove4MP_OffersHigherValuesAndRestoresASavedOne()
+    {
+        SetupResolutionSlot(new ComfyUiResolutionSlot(8.0));
+        _mockUiStateStore.Setup(s => s.LoadResolution(ComfyModelId)).Returns("8.0 MP (slow)");
+
+        SelectComfyWorkflow();
+
+        _viewModel.Pickers.Resolution.Options.Should().EndWith(["4.0 MP", "6.0 MP (slow)", "8.0 MP (slow)"]);
+        _viewModel.Parameters.Resolution.Should().Be("8.0 MP (slow)",
+            "the static list could not restore the saved value, so the workflow's own list does");
+        _viewModel.Pickers.Resolution.Selected.Should().Be("8.0 MP (slow)");
+        _viewModel.Capabilities.Resolutions.Should().Contain("8.0 MP (slow)");
+        _mockUiStateStore.Verify(s => s.PersistResolution(It.IsAny<string>(), It.IsAny<string?>()), Times.Never,
+            "a restore is not a user pick");
+    }
+
+    [Fact]
+    public void ComfyWorkflow_ExportedAbove4MP_KeepsAStandardCurrentValue()
+    {
+        SetupResolutionSlot(new ComfyUiResolutionSlot(16.0));
+        _mockUiStateStore.Setup(s => s.LoadResolution(ComfyModelId)).Returns("2.0 MP");
+
+        SelectComfyWorkflow();
+
         _viewModel.Parameters.Resolution.Should().Be("2.0 MP");
     }
 

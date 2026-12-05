@@ -29,6 +29,7 @@ public static class ComfyUiWorkflowPatcher
     private const string TextEncodeClass = "CLIPTextEncode";
     private const string LoadImageClass = "LoadImage";
     private const string ResolutionSelectorClass = "ResolutionSelector";
+    private const string ImageScaleToTotalPixelsClass = "ImageScaleToTotalPixels";
     private const string CheckpointLoaderClass = "CheckpointLoaderSimple";
     private const string UnetLoaderClass = "UNETLoader";
     private const string UnetLoaderGgufClass = "UnetLoaderGGUF";
@@ -119,6 +120,75 @@ public static class ComfyUiWorkflowPatcher
         catch (JsonException)
         {
             return 0;
+        }
+    }
+
+    /// <summary>
+    /// Every link reachable downstream of the LoadImage nodes, as the consuming node and the input
+    /// it arrives at. Each node is walked once, so cycles cannot loop.
+    /// </summary>
+    private static IEnumerable<(string NodeId, string ClassType, string InputKey)> LinksFromInputImages(
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes)
+    {
+        var consumers = new Dictionary<string, List<(string NodeId, string ClassType, string InputKey)>>(StringComparer.Ordinal);
+        foreach (var (id, classType, inputs) in nodes)
+        {
+            foreach (var (key, value) in inputs)
+            {
+                if (value is JsonArray { Count: 2 } link && link[0]?.GetValueKind() == JsonValueKind.String)
+                {
+                    var source = link[0]!.GetValue<string>();
+                    if (!consumers.TryGetValue(source, out var list)) consumers[source] = list = [];
+                    list.Add((id, classType, key));
+                }
+            }
+        }
+
+        var pending = new Queue<string>(nodes.Where(n => n.ClassType == LoadImageClass).Select(n => n.Id));
+        var seen = new HashSet<string>(pending, StringComparer.Ordinal);
+        while (pending.TryDequeue(out var id))
+        {
+            if (!consumers.TryGetValue(id, out var list)) continue;
+            foreach (var consumer in list)
+            {
+                yield return consumer;
+                if (seen.Add(consumer.NodeId)) pending.Enqueue(consumer.NodeId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The workflow's resolution slot: its <c>ResolutionSelector</c> nodes, where <see cref="Patch"/>
+    /// writes the aspect ratio and megapixels; without one, the single node that scales the input
+    /// image to a pixel count (megapixels only: the image sets the aspect ratio). Null otherwise
+    /// (the workflow sizes itself), and the UI hides both pickers then. A probe, so it never
+    /// throws; UI-format saves and unparseable files report null.
+    /// </summary>
+    public static ComfyUiResolutionSlot? FindResolutionSlot(string templateJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(templateJson) is not JsonObject root || root["nodes"] is JsonArray)
+                return null;
+
+            var nodes = CollectNodes(root);
+            var selectors = nodes.Where(n => n.ClassType == ResolutionSelectorClass).ToList();
+            if (selectors.Count == 0)
+            {
+                return InputScaleNode(nodes) is { } scale
+                    ? new ComfyUiResolutionSlot(scale.Inputs["megapixels"]!.GetValue<double>(), HasAspectRatio: false)
+                    : null;
+            }
+
+            var literal = selectors
+                .Where(n => n.Inputs["megapixels"]?.GetValueKind() == JsonValueKind.Number)
+                .Select(n => n.Inputs["megapixels"]!.GetValue<double>())
+                .ToList();
+            return new ComfyUiResolutionSlot(literal.Count > 0 ? literal.Max() : null);
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -671,7 +741,15 @@ public static class ComfyUiWorkflowPatcher
 
         var selectors = nodes.Where(n => n.ClassType == ResolutionSelectorClass).ToList();
         if (selectors.Count == 0)
+        {
+            // The input image sets the aspect ratio; the megapixels go to the node that scales it.
+            if (megapixels is not null && InputScaleNode(nodes) is { } scale)
+            {
+                scale.Inputs["megapixels"] = megapixels;
+                return $"; megapixels on {ImageScaleToTotalPixelsClass} node {scale.Id}";
+            }
             return "; no ResolutionSelector node — workflow keeps its own resolution";
+        }
 
         foreach (var (_, _, inputs) in selectors)
         {
@@ -679,6 +757,26 @@ public static class ComfyUiWorkflowPatcher
             if (megapixels is not null) inputs["megapixels"] = megapixels;
         }
         return $"; resolution on {selectors.Count} ResolutionSelector node(s)";
+    }
+
+    /// <summary>
+    /// The node that scales the input image to the working size: EXACTLY ONE
+    /// <c>ImageScaleToTotalPixels</c> with a literal <c>megapixels</c>, fed (directly or through
+    /// other nodes) by a LoadImage. Shared by probe and patch so the picker's offer and the patch
+    /// agree on the target.
+    /// </summary>
+    private static (string Id, string ClassType, JsonObject Inputs)? InputScaleNode(
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes)
+    {
+        var scaled = LinksFromInputImages(nodes)
+            .Where(link => link.ClassType == ImageScaleToTotalPixelsClass)
+            .Select(link => link.NodeId)
+            .ToHashSet(StringComparer.Ordinal);
+        var candidates = nodes
+            .Where(n => scaled.Contains(n.Id)
+                        && n.Inputs["megapixels"]?.GetValueKind() == JsonValueKind.Number)
+            .ToList();
+        return candidates.Count == 1 ? candidates[0] : null;
     }
 
     private static string PatchFilenamePrefixDates(

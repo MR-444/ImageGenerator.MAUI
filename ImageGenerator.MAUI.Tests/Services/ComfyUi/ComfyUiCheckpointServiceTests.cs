@@ -136,6 +136,18 @@ public sealed class ComfyUiCheckpointServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ResolutionSlot_ReadsTheWorkflowsResolutionSelector()
+    {
+        File.WriteAllText(Path.Combine(_workflowDir, "Text2Img.json"), TextToImageTemplate);
+        File.WriteAllText(Path.Combine(_workflowDir, "Big.json"),
+            """{ "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 8.0 } } }""");
+
+        (await _service.GetWorkflowResolutionSlotAsync("Big")).Should().Be(new ComfyUiResolutionSlot(8.0));
+        (await _service.GetWorkflowResolutionSlotAsync("Text2Img")).Should().BeNull();
+        (await _service.GetWorkflowResolutionSlotAsync("does-not-exist")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task IsKrea2_TrueOnlyForAWorkflowWithKrea2ClipLoaderType()
     {
         File.WriteAllText(Path.Combine(_workflowDir, "Krea.json"),

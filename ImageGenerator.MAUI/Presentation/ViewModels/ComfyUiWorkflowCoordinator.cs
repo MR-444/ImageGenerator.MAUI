@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ImageGenerator.MAUI.Core.Application.Interfaces;
 using ImageGenerator.MAUI.Core.Domain.ComfyUi;
+using ImageGenerator.MAUI.Core.Domain.Descriptors.ComfyUi;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using ImageGenerator.MAUI.Shared.Constants;
@@ -45,6 +46,8 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     private readonly Func<ModelCapabilities> _capsAccessor;
     private readonly Action<ModelCapabilities> _capsSetter;
     private readonly Action<int> _truncateInputImages;
+    // Options, then the workflow's own value when the size is tied to the input image.
+    private readonly Action<IReadOnlyList<string>?, string?> _applyResolutionOptions;
 
     public ComfyUiWorkflowCoordinator(
         IComfyUiCheckpointService checkpointService,
@@ -54,6 +57,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         Func<ModelCapabilities> capsAccessor,
         Action<ModelCapabilities> capsSetter,
         Action<int> truncateInputImages,
+        Action<IReadOnlyList<string>?, string?> applyResolutionOptions,
         IComfyUiLoraService? comfyUiLoraService = null)
     {
         _checkpointService = checkpointService ?? throw new ArgumentNullException(nameof(checkpointService));
@@ -63,6 +67,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         _capsAccessor = capsAccessor ?? throw new ArgumentNullException(nameof(capsAccessor));
         _capsSetter = capsSetter ?? throw new ArgumentNullException(nameof(capsSetter));
         _truncateInputImages = truncateInputImages ?? throw new ArgumentNullException(nameof(truncateInputImages));
+        _applyResolutionOptions = applyResolutionOptions ?? throw new ArgumentNullException(nameof(applyResolutionOptions));
         _comfyUiLoraService = comfyUiLoraService;
 
         QualityPresetChoice = new PickerChoice(OnQualityPresetPicked);
@@ -83,7 +88,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     private ImageGenerationParameters Parameters => _parametersAccessor();
 
     /// <summary>
-    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Five
+    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Six
     /// independent discards on purpose — see the version-token contract on the class.
     /// </summary>
     internal void RefreshForModel(string? modelValue)
@@ -92,6 +97,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         _ = RefreshQualityPresetOptionsAsync(modelValue);
         _ = RefreshKrea2LoraOptionsAsync(modelValue);
         _ = RefreshInputImageSupportAsync(modelValue);
+        _ = RefreshResolutionSupportAsync(modelValue);
         _ = RefreshUpscaleOptionAsync(modelValue);
     }
 
@@ -194,6 +200,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     // Monotonic tokens, same role as _checkpointRefreshVersion.
     private int _upscaleRefreshVersion;
     private int _inputImageRefreshVersion;
+    private int _resolutionRefreshVersion;
 
     // Upscale-factor picker: patches the UltimateSDUpscale upscale_by of whichever workflow
     // is in play — the selected workflow itself (standalone upscaling) or the chain target.
@@ -340,6 +347,64 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         {
             // Fire-and-forget caller — an unobserved throw here would be silent at best.
             _logger.LogWarning(ex, "Input-image support refresh failed Model={Model}", modelValue);
+        }
+    }
+
+    /// <summary>
+    /// The aspect-ratio and megapixel pickers patch a ResolutionSelector node. A workflow that
+    /// instead scales its input image to a pixel count (img2img) keeps the megapixel picker, at its
+    /// own value by default, and drops the aspect ratio, which the image sets. A workflow with
+    /// neither sizes itself, so both pickers are hidden and no megapixels are sent. One exported
+    /// above 4 MP gets the higher megapixel values up to its own.
+    /// </summary>
+    internal async Task RefreshResolutionSupportAsync(string? modelValue)
+    {
+        var version = ++_resolutionRefreshVersion;
+        try
+        {
+            // Non-ComfyUI models: the registry capabilities applied by RefreshCapabilities are final.
+            if (!ModelConstants.ComfyUi.IsId(modelValue)) return;
+
+            var workflowName = ModelConstants.ComfyUi.WorkflowName(modelValue!);
+            var slot = await _checkpointService.GetWorkflowResolutionSlotAsync(workflowName);
+            if (version != _resolutionRefreshVersion) return;
+
+            if (slot is null)
+            {
+                _logger.LogInformation(
+                    "Aspect-ratio and megapixel pickers hidden: workflow {Workflow} has no ResolutionSelector "
+                    + "and no single input-image ImageScaleToTotalPixels node",
+                    workflowName);
+            }
+
+            DispatchToUi(() =>
+            {
+                if (version != _resolutionRefreshVersion) return;
+                // The option list changes before Capabilities, as in RefreshCapabilities.
+                if (slot is null)
+                {
+                    _applyResolutionOptions(null, null);
+                    _capsSetter(_capsAccessor() with { AspectRatio = false, Resolutions = null });
+                }
+                else
+                {
+                    var options = FallbackComfyUiDescriptor.MegapixelOptionsFor(slot.BakedMegapixels);
+                    var workflowDefault = slot.HasAspectRatio
+                        ? null
+                        : FallbackComfyUiDescriptor.MegapixelOption(options, slot.BakedMegapixels);
+                    _applyResolutionOptions(options, workflowDefault);
+                    _capsSetter(_capsAccessor() with
+                    {
+                        AspectRatio = slot.HasAspectRatio && _capsAccessor().AspectRatio,
+                        Resolutions = options
+                    });
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            // Fire-and-forget caller — an unobserved throw here would be silent at best.
+            _logger.LogWarning(ex, "Resolution support refresh failed Model={Model}", modelValue);
         }
     }
 

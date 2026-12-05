@@ -283,6 +283,31 @@ public class ComfyUiWorkflowPatcherTests
     }
 
     [Fact]
+    public void ResolutionSlot_PresentOnlyWithAResolutionSelector_WithItsHighestLiteralMegapixels()
+    {
+        ComfyUiWorkflowPatcher.FindResolutionSlot(PlainTemplate).Should().BeNull(
+            "a workflow without a ResolutionSelector sizes itself");
+        ComfyUiWorkflowPatcher.FindResolutionSlot("not json").Should().BeNull();
+        ComfyUiWorkflowPatcher.FindResolutionSlot("""{ "nodes": [] }""").Should().BeNull();
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 8.0 } },
+              "9": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 2 } }
+            }
+            """).Should().Be(new ComfyUiResolutionSlot(8.0));
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "4": { "class_type": "PrimitiveFloat", "inputs": { "value": 6.0 } },
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": ["4", 0] } }
+            }
+            """).Should().Be(new ComfyUiResolutionSlot(null), "a linked value is not the author's literal");
+    }
+
+    [Fact]
     public void UpscaleFactor_PatchesTheLiteralAndNullKeepsTheBakedValue()
     {
         const string template =

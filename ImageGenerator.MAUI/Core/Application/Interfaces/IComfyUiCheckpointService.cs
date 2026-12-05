@@ -37,6 +37,14 @@ public interface IComfyUiCheckpointService
     Task<int> GetWorkflowInputImageCountAsync(string workflowName, CancellationToken ct = default);
 
     /// <summary>
+    /// The workflow's resolution slot (its ResolutionSelector, or else the single node scaling its
+    /// input image, with the megapixels it was exported with), or null when it has none: the UI
+    /// hides the aspect-ratio and megapixel pickers then. See
+    /// <c>ComfyUiWorkflowPatcher.FindResolutionSlot</c>.
+    /// </summary>
+    Task<ComfyUiResolutionSlot?> GetWorkflowResolutionSlotAsync(string workflowName, CancellationToken ct = default);
+
+    /// <summary>
     /// The workflow designated for the "Upscale after render" chain: the alphabetically first
     /// LoadImage-bearing workflow whose file stem contains "upscale" (case-insensitive).
     /// Null when none exists — the checkbox is hidden then.
@@ -49,4 +57,5 @@ public interface IComfyUiCheckpointService
     /// exactly-one-node rule on <c>ComfyUiWorkflowPatcher.FindUpscaleFactorSlot</c>.
     /// </summary>
     Task<double?> GetWorkflowUpscaleFactorAsync(string workflowName, CancellationToken ct = default);
+
 }

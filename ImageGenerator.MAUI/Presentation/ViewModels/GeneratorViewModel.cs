@@ -407,6 +407,8 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
             capsAccessor: () => Capabilities,
             capsSetter: value => Capabilities = value,
             truncateInputImages: max => InputImages.TruncateToMaxInputs(max),
+            applyResolutionOptions: (options, workflowDefault) =>
+                Pickers.ApplyResolutionOptions(options, Parameters.Model, workflowDefault),
             comfyUiLoraService: comfyUiLoraService);
 
         ProviderFilter = new ProviderFilterCoordinator(

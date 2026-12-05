@@ -195,6 +195,42 @@ public class FallbackComfyUiDescriptorTests
         p.Resolution.Should().Be("2.0 MP");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1.0)]
+    [InlineData(4.0)]
+    public void MegapixelOptionsFor_UpTo4MP_IsTheStandardList(double? baked) =>
+        FallbackComfyUiDescriptor.MegapixelOptionsFor(baked).Should().Equal(
+            "1.0 MP", "0.5 MP", "1.5 MP", "2.0 MP", "3.0 MP", "4.0 MP");
+
+    [Theory]
+    [InlineData(6.0, new[] { "6.0 MP (slow)" })]
+    [InlineData(8.0, new[] { "6.0 MP (slow)", "8.0 MP (slow)" })]
+    [InlineData(10.0, new[] { "6.0 MP (slow)", "8.0 MP (slow)", "10.0 MP (slow)" })]
+    [InlineData(16.0, new[] { "6.0 MP (slow)", "8.0 MP (slow)", "12.0 MP (very slow)", "16.0 MP (very slow)" })]
+    [InlineData(20.0, new[] { "6.0 MP (slow)", "8.0 MP (slow)", "12.0 MP (very slow)", "16.0 MP (very slow)" })]
+    public void MegapixelOptionsFor_Above4MP_AddsHigherValuesUpToTheBakedOne(double baked, string[] high) =>
+        FallbackComfyUiDescriptor.MegapixelOptionsFor(baked).Should().Equal(
+            ["1.0 MP", "0.5 MP", "1.5 MP", "2.0 MP", "3.0 MP", "4.0 MP", .. high]);
+
+    [Fact]
+    public void Build_HighMegapixelLabel_SendsItsNumber()
+    {
+        var request = (ComfyUiRequest)_sut.Build(Parameters(resolution: "12.0 MP (very slow)"));
+
+        request.Megapixels.Should().Be(12.0);
+    }
+
+    [Fact]
+    public void Apply_HighMegapixels_RestoresItsLabel()
+    {
+        var p = new ImageGenerationParameters { Resolution = "1.0 MP" };
+
+        _sut.Apply(p, new Dictionary<string, string> { ["Megapixels"] = "8" });
+
+        p.Resolution.Should().Be("8.0 MP (slow)");
+    }
+
     [Fact]
     public void Apply_UnknownMegapixels_LeavesResolutionUntouched()
     {
