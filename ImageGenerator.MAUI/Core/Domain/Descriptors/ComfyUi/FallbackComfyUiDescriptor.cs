@@ -83,7 +83,8 @@ public sealed class FallbackComfyUiDescriptor : IPayloadBuilder, ICapabilityProv
         InputImagesBase64: [.. p.ImagePrompts],
         UpscaleFactor: p.ComfyUiUpscaleFactor,
         LoraName: string.IsNullOrWhiteSpace(p.ComfyUiLora) ? null : p.ComfyUiLora,
-        LoraStrength: p.ComfyUiLoraStrength);
+        LoraStrength: p.ComfyUiLoraStrength,
+        Denoise: p.ComfyUiDenoise);
 
     public IEnumerable<string> Lines(ImageGenerationParameters p)
     {
@@ -111,6 +112,9 @@ public sealed class FallbackComfyUiDescriptor : IPayloadBuilder, ICapabilityProv
         // Invariant culture — a de-DE "2,5" broke the Remix metadata reader once already.
         if (p.ComfyUiUpscaleFactor is { } factor)
             yield return $"UpscaleBy: {factor.ToString(CultureInfo.InvariantCulture)}";
+        // Set only while the workflow has a strength slot (the view-model clears it otherwise).
+        if (p.ComfyUiDenoise is { } denoise)
+            yield return $"Denoise: {denoise.ToString("0.##", CultureInfo.InvariantCulture)}";
     }
 
     // Remix: restore the recipe a ComfyUI render carries that we CAN re-apply — the workflow

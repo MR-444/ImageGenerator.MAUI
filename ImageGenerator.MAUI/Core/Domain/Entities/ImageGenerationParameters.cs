@@ -186,6 +186,12 @@ public partial class ImageGenerationParameters : ObservableObject
     [ObservableProperty]
     private double? _comfyUiUpscaleFactor;
 
+    // ComfyUI img2img strength: the denoise the patcher writes into the workflow's single
+    // literal denoise. Null while the workflow has no such slot, so nothing is patched and no
+    // "Denoise:" line is stamped.
+    [ObservableProperty]
+    private double? _comfyUiDenoise;
+
     // ComfyUI only: run the designated upscale workflow on the rendered image after saving
     // (JobRunner chain step). Persisted per workflow via UiStateStore; always false on the
     // chained pass itself so an upscale can never chain another upscale.
@@ -251,6 +257,7 @@ public partial class ImageGenerationParameters : ObservableObject
             ComfyUiLoraStrength = ComfyUiLoraStrength,
             ComfyUiLoraDisplay = ComfyUiLoraDisplay,
             ComfyUiUpscaleFactor = ComfyUiUpscaleFactor,
+            ComfyUiDenoise   = ComfyUiDenoise,
             UpscaleAfterRender = UpscaleAfterRender,
             UpscaleWorkflow  = UpscaleWorkflow,
             PostToCivitai    = PostToCivitai,

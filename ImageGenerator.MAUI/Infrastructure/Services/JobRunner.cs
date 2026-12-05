@@ -117,6 +117,7 @@ public sealed class JobRunner : IJobRunner
         up.ComfyUiPreset = string.Empty;
         up.ComfyUiPresetDisplay = string.Empty;
         up.ComfyUiModelDisplay = string.Empty;
+        up.ComfyUiDenoise = null;
         up.ImagePrompts.Clear();
         up.ImagePrompts.Add(Convert.ToBase64String(renderBytes));
 

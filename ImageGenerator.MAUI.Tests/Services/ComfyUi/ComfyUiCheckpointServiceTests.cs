@@ -136,6 +136,24 @@ public sealed class ComfyUiCheckpointServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Denoise_ReadsTheImg2ImgStrengthSlot()
+    {
+        File.WriteAllText(Path.Combine(_workflowDir, "Img2Img.json"),
+            """
+            {
+              "6": { "class_type": "BasicScheduler", "inputs": { "denoise": 0.7 } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "17": { "class_type": "VAEEncode", "inputs": { "pixels": ["12", 0] } }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_workflowDir, "Text2Img.json"), TextToImageTemplate);
+
+        (await _service.GetWorkflowDenoiseAsync("Img2Img")).Should().Be(0.7);
+        (await _service.GetWorkflowDenoiseAsync("Text2Img")).Should().BeNull();
+        (await _service.GetWorkflowDenoiseAsync("does-not-exist")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task ResolutionSlot_ReadsTheWorkflowsResolutionSelector()
     {
         File.WriteAllText(Path.Combine(_workflowDir, "Text2Img.json"), TextToImageTemplate);

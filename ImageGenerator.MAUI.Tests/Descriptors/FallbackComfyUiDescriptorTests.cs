@@ -232,6 +232,18 @@ public class FallbackComfyUiDescriptorTests
     }
 
     [Fact]
+    public void Denoise_IsSentAndStampedOnlyWhenSet()
+    {
+        var p = Parameters();
+        ((ComfyUiRequest)_sut.Build(p)).Denoise.Should().BeNull();
+        _sut.Lines(p).Should().NotContain(l => l.StartsWith("Denoise:"));
+
+        p.ComfyUiDenoise = 0.65;
+        ((ComfyUiRequest)_sut.Build(p)).Denoise.Should().Be(0.65);
+        _sut.Lines(p).Should().Contain("Denoise: 0.65");
+    }
+
+    [Fact]
     public void Apply_UnknownMegapixels_LeavesResolutionUntouched()
     {
         var p = new ImageGenerationParameters { Resolution = "1.0 MP" };

@@ -163,6 +163,7 @@ public class JobRunnerTests : IDisposable
         UpscaleAfterRender = true,
         UpscaleWorkflow = "Upscale-Sample",
         ComfyUiUpscaleFactor = 1.5,
+        ComfyUiDenoise = 0.7,
         UseJsonPrompt = true
     };
 
@@ -203,6 +204,8 @@ public class JobRunnerTests : IDisposable
         upscalePass.UpscaleAfterRender.Should().BeFalse("an upscale must never chain another upscale");
         upscalePass.ComfyUiUpscaleFactor.Should().Be(1.5,
             "the chained pass is what the factor patches, and its own file reports UpscaleBy");
+        upscalePass.ComfyUiDenoise.Should().BeNull(
+            "the render's img2img strength is not the upscale's, and its file must not report it");
 
         _imageFileService.Verify(
             f => f.SaveImageWithMetadataAsync(expectedUpscaledPath, UpscaledBytes, upscalePass), Times.Once);

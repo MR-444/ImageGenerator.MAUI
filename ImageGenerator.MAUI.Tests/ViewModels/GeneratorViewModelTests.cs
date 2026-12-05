@@ -1911,6 +1911,57 @@ public partial class GeneratorViewModelTests
             .Setup(s => s.GetWorkflowResolutionSlotAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slot);
 
+    // --- ComfyUI img2img strength (the workflow's single literal denoise) --------------------
+
+    private void SetupDenoiseSlot(double? baked) =>
+        _mockCheckpointService
+            .Setup(s => s.GetWorkflowDenoiseAsync(ComfyWorkflowName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(baked);
+
+    [Fact]
+    public void ComfyWorkflow_WithDenoiseSlot_ShowsTheSliderAtTheWorkflowsValue()
+    {
+        SetupDenoiseSlot(0.7);
+
+        SelectComfyWorkflow();
+
+        _viewModel.ComfyUi.SupportsDenoise.Should().BeTrue();
+        _viewModel.ComfyUi.Denoise.Should().Be(0.7);
+        _viewModel.Parameters.ComfyUiDenoise.Should().Be(0.7);
+    }
+
+    [Theory]
+    [InlineData(0.4321, 0.45)]
+    [InlineData(0.62, 0.6)]
+    [InlineData(0.01, 0.1)]
+    [InlineData(1.0, 1.0)]
+    public void DenoiseSlider_SnapsToSteps(double slider, double expected)
+    {
+        SetupDenoiseSlot(0.7);
+        SelectComfyWorkflow();
+
+        _viewModel.ComfyUi.Denoise = slider;
+
+        _viewModel.Parameters.ComfyUiDenoise.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ComfyWorkflow_WithoutDenoiseSlot_HidesTheSliderAndSendsNoDenoise()
+    {
+        SetupDenoiseSlot(0.7);
+        SelectComfyWorkflow();
+        SetupDenoiseSlot(null);
+
+        SelectIdeogramTurbo();
+        _viewModel.Parameters.ComfyUiDenoise.Should().BeNull("a non-ComfyUI model has no strength slot");
+        SelectComfyWorkflow();
+
+        _viewModel.ComfyUi.SupportsDenoise.Should().BeFalse();
+        _viewModel.Parameters.ComfyUiDenoise.Should().BeNull();
+        _viewModel.ComfyUi.Denoise = 0.3;
+        _viewModel.Parameters.ComfyUiDenoise.Should().BeNull("a hidden slider patches nothing");
+    }
+
     [Fact]
     public void ComfyWorkflow_WithoutResolutionSelector_HidesBothPickersAndSendsNoMegapixels()
     {

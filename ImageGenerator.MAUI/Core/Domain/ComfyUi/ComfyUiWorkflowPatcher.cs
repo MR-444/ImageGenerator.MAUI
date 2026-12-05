@@ -28,6 +28,8 @@ public static class ComfyUiWorkflowPatcher
     private const string PromptBuilderClass = "Ideogram4PromptBuilderKJ";
     private const string TextEncodeClass = "CLIPTextEncode";
     private const string LoadImageClass = "LoadImage";
+    // VAEEncode, VAEEncodeForInpaint, VAEEncodeTiled: an input image becomes the starting latent.
+    private const string VaeEncodeClassPrefix = "VAEEncode";
     private const string ResolutionSelectorClass = "ResolutionSelector";
     private const string ImageScaleToTotalPixelsClass = "ImageScaleToTotalPixels";
     private const string CheckpointLoaderClass = "CheckpointLoaderSimple";
@@ -77,6 +79,7 @@ public static class ComfyUiWorkflowPatcher
 
         var inputImageNote = PatchInputImages(root, nodes, inputImageNames ?? []);
         var upscaleFactorNote = PatchUpscaleFactor(nodes, request.UpscaleFactor);
+        var denoiseNote = PatchDenoise(nodes, request.Denoise);
         var seedNodeIds = PatchSeeds(nodes, request.Seed);
         var resolutionNote = PatchResolution(nodes, request.AspectRatio, request.Megapixels);
         var presetNote = PatchQualityPreset(nodes, request.PresetChoice);
@@ -91,7 +94,7 @@ public static class ComfyUiWorkflowPatcher
 
         return new ComfyUiPatchResult(
             root.ToJsonString(),
-            promptTarget + inputImageNote + upscaleFactorNote + resolutionNote + presetNote + loraNote + dateNote + sageNote,
+            promptTarget + inputImageNote + upscaleFactorNote + denoiseNote + resolutionNote + presetNote + loraNote + dateNote + sageNote,
             seedNodeIds,
             sage.NodeIds,
             sage.LoaderIds);
@@ -155,6 +158,56 @@ public static class ComfyUiWorkflowPatcher
                 if (seen.Add(consumer.NodeId)) pending.Enqueue(consumer.NodeId);
             }
         }
+    }
+
+    /// <summary>
+    /// The workflow's strength (denoise) slot, as its baked value: an input image is VAE-encoded
+    /// into the starting latent (img2img or inpainting) and EXACTLY ONE node has a literal numeric
+    /// <c>denoise</c> (two would make the target ambiguous, as with the upscale factor). Null
+    /// otherwise: text-to-image graphs carry <c>denoise: 1.0</c> too, and an edit or upscale
+    /// graph has no encoded latent for a lower value to keep. A probe, so it never throws.
+    /// </summary>
+    public static double? FindDenoiseSlot(string templateJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(templateJson) is not JsonObject root || root["nodes"] is JsonArray)
+                return null;
+
+            return DenoiseSlotNode(CollectNodes(root)) is { } node
+                ? node.Inputs["denoise"]!.GetValue<double>()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // Shared by probe and patch so the slider's offer and the patch always agree on the target.
+    private static (string Id, string ClassType, JsonObject Inputs)? DenoiseSlotNode(
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes)
+    {
+        var literal = nodes
+            .Where(n => n.Inputs["denoise"]?.GetValueKind() == JsonValueKind.Number)
+            .ToList();
+        if (literal.Count != 1) return null;
+
+        var encodesInputImage = LinksFromInputImages(nodes)
+            .Any(link => link.ClassType.StartsWith(VaeEncodeClassPrefix, StringComparison.Ordinal));
+        return encodesInputImage ? literal[0] : null;
+    }
+
+    private static string PatchDenoise(
+        List<(string Id, string ClassType, JsonObject Inputs)> nodes, double? denoise)
+    {
+        if (denoise is null) return string.Empty;
+
+        if (DenoiseSlotNode(nodes) is not { } node)
+            return "; no img2img denoise slot — workflow keeps its own denoise";
+
+        node.Inputs["denoise"] = denoise;
+        return $"; denoise {denoise.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} on {node.ClassType} node {node.Id}";
     }
 
     /// <summary>

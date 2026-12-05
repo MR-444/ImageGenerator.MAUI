@@ -282,6 +282,123 @@ public class ComfyUiWorkflowPatcherTests
         ComfyUiWorkflowPatcher.FindUpscaleFactorSlot("not json").Should().BeNull();
     }
 
+    private const string Img2ImgTemplate =
+        """
+        {
+          "4": { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+          "6": { "class_type": "BasicScheduler", "inputs": { "steps": 12, "denoise": 0.5 } },
+          "10": { "class_type": "SamplerCustomAdvanced", "inputs": { "sigmas": ["6", 0], "latent_image": ["17", 0] } },
+          "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+          "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0] } },
+          "17": { "class_type": "VAEEncode", "inputs": { "pixels": ["15", 0] } }
+        }
+        """;
+
+    [Fact]
+    public void ResolutionSlot_WithoutSelector_UsesTheSingleInputImageScaleNode()
+    {
+        ComfyUiWorkflowPatcher.FindResolutionSlot(Img2ImgTemplateWithScale)
+            .Should().Be(new ComfyUiResolutionSlot(4.0, HasAspectRatio: false));
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["11", 0], "megapixels": 4.0 } },
+              "11": { "class_type": "VAEDecode", "inputs": {} }
+            }
+            """).Should().BeNull("a scale node not fed by an input image does not size the job");
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0], "megapixels": 4.0 } },
+              "16": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["15", 0], "megapixels": 2.0 } }
+            }
+            """).Should().BeNull("two scale nodes make the target ambiguous");
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0], "megapixels": 4.0 } },
+              "20": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 1.0 } }
+            }
+            """).Should().Be(new ComfyUiResolutionSlot(1.0), "a ResolutionSelector takes precedence");
+    }
+
+    [Fact]
+    public void Megapixels_WithoutSelector_PatchTheInputImageScaleNode()
+    {
+        var result = ComfyUiWorkflowPatcher.Patch(
+            Img2ImgTemplateWithScale, Request(ar: "16:9 (Widescreen)", mp: 8.0), inputImageNames: ["up.png"]);
+
+        JsonNode.Parse(result.GraphJson)!["15"]!["inputs"]!["megapixels"]!.GetValue<double>().Should().Be(8.0);
+        result.PromptTargetDescription.Should().Contain("megapixels on ImageScaleToTotalPixels node 15");
+    }
+
+    private const string Img2ImgTemplateWithScale =
+        """
+        {
+          "4": { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+          "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+          "15": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0], "megapixels": 4.0, "resolution_steps": 16 } },
+          "17": { "class_type": "VAEEncode", "inputs": { "pixels": ["15", 0] } }
+        }
+        """;
+
+    [Fact]
+    public void DenoiseSlot_OnlyWhereAnInputImageIsEncodedAndOneLiteralDenoiseExists()
+    {
+        ComfyUiWorkflowPatcher.FindDenoiseSlot(Img2ImgTemplate).Should().Be(0.5);
+
+        ComfyUiWorkflowPatcher.FindDenoiseSlot(
+            """
+            {
+              "5": { "class_type": "KSampler", "inputs": { "denoise": 1.0, "latent_image": ["6", 0] } },
+              "6": { "class_type": "EmptyLatentImage", "inputs": { "width": 1024 } }
+            }
+            """).Should().BeNull("text-to-image carries denoise 1.0 too, with nothing to keep");
+
+        ComfyUiWorkflowPatcher.FindDenoiseSlot(
+            """
+            {
+              "5": { "class_type": "EditConditioning", "inputs": { "image_1": ["17", 0] } },
+              "6": { "class_type": "BasicScheduler", "inputs": { "denoise": 1.0 } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "17": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["12", 0] } }
+            }
+            """).Should().BeNull("an edit takes its image as a reference, not as the starting latent");
+
+        ComfyUiWorkflowPatcher.FindDenoiseSlot(
+            """
+            {
+              "6": { "class_type": "BasicScheduler", "inputs": { "denoise": 0.5 } },
+              "7": { "class_type": "KSampler", "inputs": { "denoise": 0.3 } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "17": { "class_type": "VAEEncodeForInpaint", "inputs": { "pixels": ["12", 0] } }
+            }
+            """).Should().BeNull("two literal denoise inputs make the target ambiguous");
+
+        ComfyUiWorkflowPatcher.FindDenoiseSlot("not json").Should().BeNull();
+    }
+
+    [Fact]
+    public void Denoise_PatchesTheSlotAndNullKeepsTheBakedValue()
+    {
+        var patched = ComfyUiWorkflowPatcher.Patch(Img2ImgTemplate, Request() with { Denoise = 0.75 },
+            inputImageNames: ["up.png"]);
+        var node = JsonNode.Parse(patched.GraphJson)!["6"]!["inputs"]!;
+        node["denoise"]!.GetValue<double>().Should().Be(0.75);
+        patched.PromptTargetDescription.Should().Contain("denoise 0.75 on BasicScheduler node 6");
+
+        var untouched = ComfyUiWorkflowPatcher.Patch(Img2ImgTemplate, Request(), inputImageNames: ["up.png"]);
+        JsonNode.Parse(untouched.GraphJson)!["6"]!["inputs"]!["denoise"]!.GetValue<double>().Should().Be(0.5);
+
+        var noSlot = ComfyUiWorkflowPatcher.Patch(PlainTemplate, Request() with { Denoise = 0.75 });
+        noSlot.PromptTargetDescription.Should().Contain("workflow keeps its own denoise");
+    }
+
     [Fact]
     public void ResolutionSlot_PresentOnlyWithAResolutionSelector_WithItsHighestLiteralMegapixels()
     {

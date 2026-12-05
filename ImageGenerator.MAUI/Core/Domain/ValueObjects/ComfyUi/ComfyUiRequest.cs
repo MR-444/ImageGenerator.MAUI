@@ -11,6 +11,7 @@ namespace ImageGenerator.MAUI.Core.Domain.ValueObjects.ComfyUi;
 /// <see cref="InputImagesBase64"/> are the source images for LoadImage-bearing workflows
 /// (img2img / edit / upscale), in order; the service uploads each via POST /upload/image and
 /// the patcher writes image k into LoadImage slot k. Empty = no image attached.
+/// <see cref="Denoise"/> is the img2img strength; null keeps the workflow's own value.
 /// </para>
 /// </summary>
 public sealed record ComfyUiRequest(
@@ -24,7 +25,8 @@ public sealed record ComfyUiRequest(
     IReadOnlyList<string>? InputImagesBase64 = null,
     double? UpscaleFactor = null,
     string? LoraName = null,
-    double LoraStrength = 1.0)
+    double LoraStrength = 1.0,
+    double? Denoise = null)
 {
     public IReadOnlyList<string> InputImagesBase64 { get; init; } = InputImagesBase64 ?? [];
 }

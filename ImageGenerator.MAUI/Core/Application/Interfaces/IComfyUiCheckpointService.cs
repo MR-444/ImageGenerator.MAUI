@@ -58,4 +58,9 @@ public interface IComfyUiCheckpointService
     /// </summary>
     Task<double?> GetWorkflowUpscaleFactorAsync(string workflowName, CancellationToken ct = default);
 
+    /// <summary>
+    /// The workflow's baked img2img strength (denoise), or null when it has no strength slot —
+    /// the UI hides the slider then. See <c>ComfyUiWorkflowPatcher.FindDenoiseSlot</c>.
+    /// </summary>
+    Task<double?> GetWorkflowDenoiseAsync(string workflowName, CancellationToken ct = default);
 }

@@ -88,7 +88,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     private ImageGenerationParameters Parameters => _parametersAccessor();
 
     /// <summary>
-    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Six
+    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Seven
     /// independent discards on purpose — see the version-token contract on the class.
     /// </summary>
     internal void RefreshForModel(string? modelValue)
@@ -98,6 +98,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         _ = RefreshKrea2LoraOptionsAsync(modelValue);
         _ = RefreshInputImageSupportAsync(modelValue);
         _ = RefreshResolutionSupportAsync(modelValue);
+        _ = RefreshDenoiseSupportAsync(modelValue);
         _ = RefreshUpscaleOptionAsync(modelValue);
     }
 
@@ -201,6 +202,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     private int _upscaleRefreshVersion;
     private int _inputImageRefreshVersion;
     private int _resolutionRefreshVersion;
+    private int _denoiseRefreshVersion;
 
     // Upscale-factor picker: patches the UltimateSDUpscale upscale_by of whichever workflow
     // is in play — the selected workflow itself (standalone upscaling) or the chain target.
@@ -405,6 +407,66 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
         {
             // Fire-and-forget caller — an unobserved throw here would be silent at best.
             _logger.LogWarning(ex, "Resolution support refresh failed Model={Model}", modelValue);
+        }
+    }
+
+    // Img2img strength: the workflow's single literal denoise, offered only where an input image
+    // is encoded into the starting latent. Starts at the workflow's own value on every workflow
+    // switch, like the LoRA strength; not persisted.
+    internal const double MinDenoise = 0.1;
+    internal const double MaxDenoise = 1.0;
+    private const double DenoiseStep = 0.05;
+
+    [ObservableProperty]
+    private bool _supportsDenoise;
+
+    /// <summary>The slider's raw value; Parameters gets it rounded to <see cref="DenoiseStep"/>.</summary>
+    [ObservableProperty]
+    private double _denoise = MaxDenoise;
+
+    partial void OnDenoiseChanged(double value)
+    {
+        if (SupportsDenoise) Parameters.ComfyUiDenoise = SnapDenoise(value);
+    }
+
+    // The outer Round drops float noise such as 0.7000000000000001.
+    private static double SnapDenoise(double value) =>
+        Math.Round(Math.Round(Math.Clamp(value, MinDenoise, MaxDenoise) / DenoiseStep) * DenoiseStep, 2);
+
+    internal async Task RefreshDenoiseSupportAsync(string? modelValue)
+    {
+        var version = ++_denoiseRefreshVersion;
+        try
+        {
+            double? baked = null;
+            if (ModelConstants.ComfyUi.IsId(modelValue))
+            {
+                baked = await _checkpointService.GetWorkflowDenoiseAsync(
+                    ModelConstants.ComfyUi.WorkflowName(modelValue!));
+                if (version != _denoiseRefreshVersion) return;
+            }
+
+            DispatchToUi(() =>
+            {
+                if (version != _denoiseRefreshVersion) return;
+                if (baked is not { } value)
+                {
+                    SupportsDenoise = false;
+                    // A stale strength must not linger in Clone() snapshots of other models.
+                    Parameters.ComfyUiDenoise = null;
+                    return;
+                }
+
+                SupportsDenoise = true;
+                Denoise = SnapDenoise(value);
+                // Explicit: Denoise may not have changed, so its handler may not have run.
+                Parameters.ComfyUiDenoise = SnapDenoise(value);
+            });
+        }
+        catch (Exception ex)
+        {
+            // Fire-and-forget caller — an unobserved throw here would be silent at best.
+            _logger.LogWarning(ex, "Denoise support refresh failed Model={Model}", modelValue);
         }
     }
 

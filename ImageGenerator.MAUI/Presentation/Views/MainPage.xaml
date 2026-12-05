@@ -377,6 +377,21 @@
                                         AutomationId="UpscaleFactorPicker" />
                             </VerticalStackLayout>
 
+                            <!-- ComfyUI img2img only: the workflow's single literal denoise,
+                                 offered where the input image is encoded into the starting latent.
+                                 Starts at the workflow's own value. -->
+                            <VerticalStackLayout Spacing="2" IsVisible="{Binding ComfyUi.SupportsDenoise}">
+                                <Label Text="{Binding Parameters.ComfyUiDenoise, StringFormat='Strength: {0:F2}'}"
+                                       Style="{StaticResource FieldLabel}" />
+                                <Slider Minimum="0.1" Maximum="1"
+                                        Value="{Binding ComfyUi.Denoise, Mode=TwoWay}"
+                                        MaximumWidthRequest="320"
+                                        HorizontalOptions="Fill"
+                                        AutomationId="DenoiseSlider" />
+                                <Label Text="How much of the input image is redrawn: low keeps it, 1.0 ignores it."
+                                       Style="{StaticResource HelperText}" />
+                            </VerticalStackLayout>
+
                             <!-- Ideogram V4: copyright detection -->
                             <HorizontalStackLayout Spacing="8" IsVisible="{Binding SupportsIdeogramOptions}">
                                 <CheckBox IsChecked="{Binding Parameters.EnableCopyrightDetection}" VerticalOptions="Center"
