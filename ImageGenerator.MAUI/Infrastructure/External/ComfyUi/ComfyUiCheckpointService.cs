@@ -200,8 +200,10 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
             if (!Directory.Exists(_workflowsDirectory)) return null;
 
             // "upscale" in the stem is the designation; LoadImage confirms the file can
-            // actually receive the rendered image. Alphabetically first wins so the pick is
-            // deterministic when several qualify.
+            // actually receive the rendered image. An edit workflow (reference images) is
+            // skipped even with "upscale" in its name: it would read the render's prompt as
+            // an edit instruction. Alphabetically first wins so the pick is deterministic
+            // when several qualify.
             var candidates = Directory.EnumerateFiles(_workflowsDirectory, "*.json")
                 .Select(Path.GetFileNameWithoutExtension)
                 .Where(stem => stem?.Contains("upscale", StringComparison.OrdinalIgnoreCase) == true)
@@ -210,7 +212,9 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
             foreach (var stem in candidates)
             {
                 ct.ThrowIfCancellationRequested();
-                if (await GetWorkflowInputImageCountAsync(stem!, ct) > 0) return stem;
+                if (await GetWorkflowInputImageCountAsync(stem!, ct) > 0
+                    && !await GetWorkflowTakesReferenceImagesAsync(stem!, ct))
+                    return stem;
             }
             return null;
         }

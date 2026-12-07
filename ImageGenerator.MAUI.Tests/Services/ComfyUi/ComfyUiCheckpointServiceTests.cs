@@ -191,6 +191,23 @@ public sealed class ComfyUiCheckpointServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FindUpscaleWorkflow_SkipsAnEditWorkflowWithUpscaleInItsName()
+    {
+        // Sorts first and has a LoadImage, but its image feeds a reference input: an edit
+        // that upscales its input, not an upscaler for finished renders.
+        File.WriteAllText(Path.Combine(_workflowDir, "Edit-Upscale.json"),
+            """
+            {
+              "5": { "class_type": "EditConditioning", "inputs": { "image_1": ["12", 0] } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_workflowDir, "Upscale-Sample.json"), LoadImageTemplate);
+
+        (await _service.FindUpscaleWorkflowNameAsync()).Should().Be("Upscale-Sample");
+    }
+
+    [Fact]
     public async Task FindUpscaleWorkflow_NoQualifyingFile_ReturnsNull()
     {
         File.WriteAllText(Path.Combine(_workflowDir, "Text2Img.json"), TextToImageTemplate);

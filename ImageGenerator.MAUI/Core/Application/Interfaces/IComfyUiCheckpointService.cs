@@ -53,7 +53,8 @@ public interface IComfyUiCheckpointService
 
     /// <summary>
     /// The workflow designated for the "Upscale after render" chain: the alphabetically first
-    /// LoadImage-bearing workflow whose file stem contains "upscale" (case-insensitive).
+    /// LoadImage-bearing workflow whose file stem contains "upscale" (case-insensitive) and
+    /// that takes no reference images (an edit workflow is never the target).
     /// Null when none exists — the checkbox is hidden then.
     /// </summary>
     Task<string?> FindUpscaleWorkflowNameAsync(CancellationToken ct = default);
