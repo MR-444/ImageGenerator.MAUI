@@ -75,11 +75,11 @@
 		<PackageReference Include="NLog" Version="6.2.2" />
 		<PackageReference Include="NLog.Extensions.Logging" Version="6.3.0" />
 		<!-- Refit clients use generated request builders; Refit.Reflection is not required. -->
-		<PackageReference Include="Refit" Version="17.0.0" />
-		<PackageReference Include="Refit.HttpClientFactory" Version="17.0.0" />
+		<PackageReference Include="Refit" Version="17.1.0" />
+		<PackageReference Include="Refit.HttpClientFactory" Version="17.1.0" />
 		<!-- 4.x licensed build: the license key is supplied at build time via the
 	     SIXLABORS_LICENSE_KEY secret/MSBuild property (see <SixLaborsLicenseKey>). -->
-		<PackageReference Include="SixLabors.ImageSharp" Version="4.1.3" />
+		<PackageReference Include="SixLabors.ImageSharp" Version="4.1.4" />
 		<!-- Hardware-accelerated CRC-32/ISO-HDLC for PngTextChunkWriter (Microsoft, MIT, no transitive deps). -->
 		<PackageReference Include="System.IO.Hashing" Version="11.0.0" />
 	</ItemGroup>

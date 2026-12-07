@@ -122,10 +122,12 @@ public sealed class ImageFileService : IImageFileService
             {
                 // EncodedString writes the 8-byte UNICODE\0 charset prefix required by the EXIF 2.3 spec
                 // so third-party readers (IrfanView, Explorer Properties) see a proper UTF-16 string.
-                image!.Metadata.ExifProfile = new ExifProfile();
-                image.Metadata.ExifProfile.SetValue(
+                // ImageSharp refuses an empty profile, so fill it before assigning it.
+                var exif = new ExifProfile();
+                exif.SetValue(
                     ExifTag.UserComment,
                     new EncodedString(EncodedString.CharacterCode.Unicode, metadataText));
+                image!.Metadata.ExifProfile = exif;
             }
 
             var encoder = _encoderProvider.GetImageEncoder(outputFormat, outputQuality);
