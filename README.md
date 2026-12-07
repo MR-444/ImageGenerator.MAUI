@@ -4,19 +4,22 @@ A Windows desktop app (.NET MAUI) for generating images through several backends
 
 The repository and project are named `ImageGenerator.MAUI`; the app and the shipped binary are called Emberforge (`Emberforge.exe`).
 
-![Main page](<documents/MainPage_Screenshot 2026-06-12.png>)
+![Main page](<documents/MainPage_Screenshot 2026-12-07 095250.png>)
 
 ## Features
 
 - **Image providers:** Replicate (Flux 1.1 Pro / Ultra, Flux 2, GPT Image, Nano Banana 2, Ideogram V4), Pollinations, and your own ComfyUI server. **Refresh Models** loads each provider's current model list.
-- **ComfyUI workflows as models:** every API-format workflow in the workflows folder shows up as a model. See [ComfyUI](#comfyui).
-- **Describe an idea:** turns a plain idea or a reference image into a prose prompt, and optionally into an Ideogram V4 structured (JSON) caption.
-- **Structure editor:** a visual editor for Ideogram V4 structured captions. You place element boxes on a grid, and *Enrich from layout* rewrites element descriptions from their positions.
+- **ComfyUI workflows as models:** every API-format workflow in the workflows folder shows up as a model, with up to five input images. See [ComfyUI](#comfyui).
+- **Ideogram 4.6 on ComfyUI:** text-to-image, img2img and multi-image edits, with an **Edit helper** that turns a short request such as *remove the bicycle* into an Ideogram instruction caption. See [Ideogram 4.6](#ideogram-46).
+- **Describe an idea:** turns a plain idea or a reference image into a prose prompt, and optionally into an Ideogram structured (JSON) caption.
+- **Structure editor:** a visual editor for Ideogram structured captions. You place element boxes on a grid, and *Enrich from layout* rewrites element descriptions from their positions.
 - **Mutation engine:** makes batches of one-change variants of a structured caption. The default mode is deterministic and offline. AI mode lets you steer mutations in plain language and breed new captions from favourites.
 - **Gallery:** shows saved images with their metadata. From there you can *Use as input*, *Remix*, mutate, or post to CivitAI.
 - **CivitAI posting:** publishes finished images, optionally into a model's gallery.
 - **Reproducible output:** each saved image embeds its prompt and parameters (PNG `Comment` / EXIF `UserComment`).
 - **Generation:** a queue with per-job cancel, and batch runs from a `.txt` file of prompts.
+
+![Gallery](<documents/Gallery_Screenshot 2026-12-07 095719.png>)
 
 ## Getting started
 
@@ -56,7 +59,7 @@ When a job is queued, the app patches a copy of the graph; the file on disk is n
 
 - **Prompt:** written into the lowest-id `CLIPTextEncode`. In structured mode it goes into `Ideogram4PromptBuilderKJ` or a JSON-literal `CLIPTextEncode` instead.
 - **Seed:** every literal `seed` / `noise_seed` is re-rolled.
-- **Resolution:** aspect ratio and megapixels go into a `ResolutionSelector`, if the workflow has one. The resolution is remembered per workflow.
+- **Resolution:** aspect ratio and megapixels go into a `ResolutionSelector`, if the workflow has one. The resolution is remembered per workflow. Values above 4 MP (up to 16) are offered only up to the megapixels the workflow was exported with. A workflow that scales its input image with a single `ImageScaleToTotalPixels` gets the megapixel picker only; other workflows without a `ResolutionSelector` show neither picker.
 - **Quality preset:** a picker appears for a single `CustomCombo`.
 - **File names:** `%date:…%` tokens in file names are expanded by the app.
 - **Shown, not editable:** the checkpoint or diffusion model baked into the workflow is displayed and recorded in the image metadata.
@@ -65,27 +68,45 @@ At minimum, a workflow needs a `CLIPTextEncode` with literal text and a `SaveIma
 
 The app also handles a few special cases:
 
-- **Image-to-image:** a workflow with a `LoadImage` node shows the Input Image card. The image is uploaded to the server and patched into every `LoadImage`.
+- **Input images:** a workflow with `LoadImage` nodes shows the Input Image card, with one slot per `LoadImage`. Image *k* goes to the `LoadImage` wired into an input named `image_k` (otherwise slots follow node ids), and empty slots are removed from the graph together with their links. Images up to 4096 px are uploaded as they are; a PNG stays lossless.
+- **Strength:** an img2img workflow (an input image VAE-encoded into the starting latent, exactly one literal `denoise`) gets a Strength slider that starts at the workflow's value.
+- **Edit helper:** an edit workflow (an input image reaching an input named `image_k`) gets the Edit helper. It turns a short request such as *remove the bicycle* into an Ideogram instruction caption, using a vision model (Ollama or OpenRouter) and Ideogram's image-to-image system prompt. For Ideogram 4.6 the app also keeps the reference images inside the node's 20480-token budget, scaling down images 2 and on if needed.
 - **Upscaling:** a `LoadImage` workflow whose file name contains *upscale* is the target of **Upscale after render**. The finished render is fed into it, and both files are kept (the second with an `_upscaled` suffix). If the workflow has a single literal `upscale_by`, a factor picker appears.
 - **Krea-2 LoRAs:** a workflow whose `CLIPLoader` has `type: "krea2"` gets a LoRA picker and a strength slider. The list comes from the server's `/models/loras`, and the LoRA is injected as `LoraLoaderModelOnly`. The catalog lists every file in `models/loras` without compatibility labels, so pick only LoRAs trained for Krea-2.
 - **SageAttention:** an optional Settings switch injects the KJNodes SageAttention patch into compatible model loaders. This requires KJNodes and the `sageattention` library on the server.
 - **Free GPU memory after rendering:** an optional Settings switch that unloads ComfyUI models when idle, so Ollama has VRAM.
 
-Sample workflows are in [`comfy-workflows/`](comfy-workflows/) (Ideogram 4, Krea-2, Moss-Image, upscale). Each one needs the model files it references on your server.
+Sample workflows are in [`comfy-workflows/`](comfy-workflows/) (Ideogram 4, Ideogram 4.6, Krea-2, Moss-Image, upscale). Each one needs the model files it references on your server.
+
+### Ideogram 4.6
+
+The Ideogram 4.6 samples need the [ComfyUI-Ideogram46](https://github.com/Silmas-Labs/ComfyUI-Ideogram46) node pack, its converted model files (`ideogram46_bf16.safetensors`, `ideogram46_vae.safetensors`) and the stock Ideogram 4 text encoder (`qwen3vl_8b_fp8_scaled.safetensors`).
+
+| Workflow | What it does |
+|---|---|
+| `Ideogram46-Sample` | Text to image, aspect ratio and up to 16 MP. On an RTX 4090: 4 MP about 45 s, 8 MP about 2.5 min, 16 MP about 9 min. |
+| `Ideogram46-Img2Img-Sample` | Redraws one input image at about 4 MP; the **Strength** slider sets how much changes. The prompt describes the image you want, not a change. |
+| `Ideogram46-Edit-Sample` | Edits one image. The result has the size of the input. |
+| `Ideogram46-Edit-Multi-Sample` | Edits image 1 using up to four more reference images (*put the jacket from image 2 on the person in image 1*). |
+| `Ideogram46-Edit-Upscale-Sample` | Upscales a small image with `4x-UltraSharp.pth` first, then edits it at about 4 MP. |
+
+Ideogram 4.6 takes edit prompts literally: *Remove the bicycle* can leave its basket behind, and an unquoted sign text gets its full stop painted. The **Edit helper** in the Input Image card (edit workflows only) sends the input images and your short request to a vision model (Ollama or OpenRouter), with Ideogram's own image-to-image system prompt. It writes back an instruction caption that lists what changes and what stays, and quotes text exactly. Read and correct it before Generate; **Restore request** brings your words back. On Ollama, `qwen3.8` and `gemma3:27b` work well; `qwen3-vl:32b` always thinks and runs into the timeout.
+
+The app keeps the reference images within the node's 20480-token budget: image 1 stays as it is, and images 2 and on are scaled down if needed.
 
 ## Prompt tools
 
-Describe an idea, the mutation engine's AI mode, and the structure editor's enrichment each have their own provider and model choice: Local (Ollama), Anthropic or OpenRouter. Image observation in Describe an idea uses Ollama or OpenRouter. Each tool remembers its choice.
+Describe an idea, the mutation engine's AI mode, and the structure editor's enrichment each have their own provider and model choice: Local (Ollama), Anthropic or OpenRouter. Image observation in Describe an idea and the Edit helper use Ollama or OpenRouter (vision models). Each tool remembers its choice.
 
 **Describe an idea** runs up to three passes:
 
 1. Observe a reference image (image mode only).
 2. Write a prose prompt that works with any model.
-3. Optionally, map the prose onto an Ideogram V4 structured caption.
+3. Optionally, map the prose onto an Ideogram structured caption.
 
-You can replace the bundled instructions for each pass with your own files in `<data folder>\prompt-builder\`: `image-observation.md`, `vpe-prompt.md` and `system-prompt.md`. The files are read fresh on every run, and a `README.txt` in that folder explains them.
+You can replace the bundled instructions for each pass with your own files in `<data folder>\prompt-builder\`: `image-observation.md`, `vpe-prompt.md` and `system-prompt.md` (and `edit-instruction-caption.md` for the Edit helper). The files are read fresh on every run, and a `README.txt` in that folder explains them.
 
-**Mutation engine** works on any Ideogram V4 structured caption:
+**Mutation engine** works on any Ideogram structured caption:
 
 - **Axes:** each run changes one axis. *LOOK* covers style and ornament; *SCENE* covers background, placement and element presence.
 - **Deterministic:** the default mode is seeded, offline and needs no key. Per-element slot tags control what a mutation may change, and the subject's identity is kept.
@@ -99,7 +120,7 @@ You can replace the bundled instructions for each pass with your own files in `<
 
 You review the result before and after for each element, then accept or discard it.
 
-![Structure editor](<documents/Ideogram_structure_editor.png>)
+![Structure editor](<documents/Ideogram_structure_editor_Screenshot 2026-12-07 095842.png>)
 
 ## CivitAI posting
 

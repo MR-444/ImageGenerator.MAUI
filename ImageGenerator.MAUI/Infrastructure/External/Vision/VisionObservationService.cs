@@ -189,7 +189,7 @@ public sealed class VisionObservationService : IVisionObservationService
 
                     Drop image-observation.md here to replace the bundled reference-image observation
                     instructions. Drop vpe-prompt.md or system-prompt.md for the existing prose and
-                    Ideogram JSON passes.
+                    Ideogram JSON passes, or edit-instruction-caption.md for the generator's Edit helper.
                     """);
             }
         }

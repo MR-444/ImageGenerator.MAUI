@@ -44,6 +44,9 @@
       <Content Include="..\comfy-workflows\Upscale-Sample.json"
                Link="TestAssets\Upscale-Sample.json"
                CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="..\comfy-workflows\Ideogram46-*.json"
+               Link="TestAssets\%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest" />
       <Content Include="..\ImageGenerator.MAUI\Presentation\Views\IdeaToPromptPage.xaml"
                Link="TestAssets\IdeaToPromptPage.xaml"
                CopyToOutputDirectory="PreserveNewest" />

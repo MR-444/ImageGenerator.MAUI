@@ -55,11 +55,17 @@ public sealed class PromptBuilderService : IPromptBuilderService
                                     Ideogram V4 structured caption. Only runs when "Also build an Ideogram
                                     V4 JSON prompt" is ticked.
 
+        The generator's Edit helper reads one more file from this folder:
+
+          edit-instruction-caption.md — Turns a short edit request and the input image(s) into an
+                                        Ideogram instruction caption (bundled: Ideogram's own
+                                        image-to-image prompt, Apache-2.0).
+
         When a file is present it REPLACES the matching bundled prompt verbatim; otherwise the app's
         bundled clean-room prompt is used. The prose pass always runs; the JSON pass is optional.
 
-        - Read fresh on every "Build prompt" click — no app restart needed after you edit either file.
-        - Model: picked in the app: Claude Sonnet/Opus, or the configured local Ollama model.
+        - Read fresh on every run — no app restart needed after you edit a file.
+        - Model: picked in each tool: Local (Ollama), Anthropic or OpenRouter.
         - Delete a file to revert that pass to its bundled prompt.
 
         This file (README.txt) is just documentation and is safe to delete; the app re-creates it on
