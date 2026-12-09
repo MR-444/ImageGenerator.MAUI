@@ -23,7 +23,7 @@ public sealed record ComfyUiPatchResult(
 /// messages on unpatchable templates — the service surfaces them as the job message.
 /// </para>
 /// </summary>
-public static class ComfyUiWorkflowPatcher
+public static partial class ComfyUiWorkflowPatcher
 {
     private const string PromptBuilderClass = "Ideogram4PromptBuilderKJ";
     private const string TextEncodeClass = "CLIPTextEncode";
@@ -406,9 +406,12 @@ public static class ComfyUiWorkflowPatcher
     /// <summary>
     /// Writes the uploaded images into the LoadImage nodes, image 1 into slot 1 and so on, and
     /// removes the slots left without an image together with every link to them, so a workflow
-    /// built for five references also runs with one (the consuming inputs must be optional).
-    /// The uploaded name (possibly "subfolder/name") resolves against the server's input
-    /// directory; it overwrites a link there too, since the app's upload is authoritative.
+    /// built for five references also runs with one. A slot is its LoadImage node plus every
+    /// node whose title carries the same <c>[slot k]</c> marker as that LoadImage (e.g. the
+    /// scale and VAEEncode nodes of a reference chain, whose image inputs are required); the
+    /// inputs that consume a removed node must be optional. The uploaded name (possibly
+    /// "subfolder/name") resolves against the server's input directory; it overwrites a link
+    /// there too, since the app's upload is authoritative.
     /// </summary>
     private static string PatchInputImages(
         JsonObject root,
@@ -433,9 +436,22 @@ public static class ComfyUiWorkflowPatcher
             slots[i].Inputs["image"] = inputImageNames[i];
         }
 
-        var unused = slots.Skip(inputImageNames.Count).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
-        if (unused.Count == 0)
+        var emptySlots = slots.Skip(inputImageNames.Count).ToList();
+        if (emptySlots.Count == 0)
             return $"; {inputImageNames.Count} image(s) on {slots.Count} {LoadImageClass} node(s)";
+
+        var unused = emptySlots.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var emptyMarkers = emptySlots
+            .Select(n => SlotMarker(root, n.Id))
+            .OfType<int>()
+            .ToHashSet();
+        var markedNodes = nodes
+            .Where(n => !unused.Contains(n.Id)
+                        && SlotMarker(root, n.Id) is { } marker
+                        && emptyMarkers.Contains(marker))
+            .Select(n => n.Id)
+            .ToList();
+        unused.UnionWith(markedNodes);
 
         foreach (var id in unused)
         {
@@ -456,9 +472,24 @@ public static class ComfyUiWorkflowPatcher
             }
         }
 
+        var markedNote = markedNodes.Count > 0 ? $" with {markedNodes.Count} [slot k] node(s)" : string.Empty;
         return $"; {inputImageNames.Count} image(s) on {slots.Count} {LoadImageClass} node(s), "
-               + $"{unused.Count} empty slot(s) removed";
+               + $"{emptySlots.Count} empty slot(s) removed{markedNote}";
     }
+
+    /// <summary>The k of a <c>[slot k]</c> marker in the node's <c>_meta.title</c>, or null.</summary>
+    private static int? SlotMarker(JsonObject root, string nodeId)
+    {
+        if (root[nodeId]?["_meta"]?["title"] is not JsonValue title
+            || title.GetValueKind() != JsonValueKind.String)
+            return null;
+
+        var match = SlotMarkerPattern().Match(title.GetValue<string>());
+        return match.Success && int.TryParse(match.Groups[1].ValueSpan, out var k) ? k : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[slot (\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex SlotMarkerPattern();
 
     /// <summary>
     /// The LoadImage nodes in slot order. A node wired into an input named <c>image_&lt;k&gt;</c>

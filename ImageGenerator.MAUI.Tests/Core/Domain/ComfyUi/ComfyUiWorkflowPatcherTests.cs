@@ -218,6 +218,68 @@ public class ComfyUiWorkflowPatcherTests
         result.PromptTargetDescription.Should().Contain("3 empty slot(s) removed");
     }
 
+    // The core-node shape: each reference is LoadImage → ImageScaleToTotalPixels → VAEEncode →
+    // ReferenceLatent.latent, and the ReferenceLatent nodes chain the conditioning to the guider.
+    private const string ChainedFiveSlotEditTemplate =
+        """
+        {
+          "3":  { "class_type": "VAELoader", "inputs": { "vae_name": "flux2-vae.safetensors" } },
+          "4":  { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+          "9":  { "class_type": "BasicGuider", "inputs": { "conditioning": ["73", 0] } },
+          "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" },
+                  "_meta": { "title": "Image to edit [slot 1]" } },
+          "21": { "class_type": "VAEEncode", "inputs": { "pixels": ["12", 0], "vae": ["3", 0] } },
+          "22": { "class_type": "ReferenceLatent", "inputs": { "conditioning": ["4", 0], "latent": ["21", 0] } },
+          "40": { "class_type": "LoadImage", "inputs": { "image": "b.png" }, "_meta": { "title": "Reference 2 [slot 2]" } },
+          "41": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["40", 0], "megapixels": 1.0 },
+                  "_meta": { "title": "Reference 2 to 1 MP [slot 2]" } },
+          "42": { "class_type": "VAEEncode", "inputs": { "pixels": ["41", 0], "vae": ["3", 0] },
+                  "_meta": { "title": "Encode reference 2 [slot 2]" } },
+          "43": { "class_type": "ReferenceLatent", "inputs": { "conditioning": ["22", 0], "latent": ["42", 0] } },
+          "50": { "class_type": "LoadImage", "inputs": { "image": "c.png" }, "_meta": { "title": "Reference 3 [slot 3]" } },
+          "51": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["50", 0], "megapixels": 1.0 },
+                  "_meta": { "title": "Reference 3 to 1 MP [slot 3]" } },
+          "52": { "class_type": "VAEEncode", "inputs": { "pixels": ["51", 0], "vae": ["3", 0] },
+                  "_meta": { "title": "Encode reference 3 [slot 3]" } },
+          "53": { "class_type": "ReferenceLatent", "inputs": { "conditioning": ["43", 0], "latent": ["52", 0] } },
+          "60": { "class_type": "LoadImage", "inputs": { "image": "d.png" }, "_meta": { "title": "Reference 4 [slot 4]" } },
+          "61": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["60", 0], "megapixels": 1.0 },
+                  "_meta": { "title": "Reference 4 to 1 MP [slot 4]" } },
+          "62": { "class_type": "VAEEncode", "inputs": { "pixels": ["61", 0], "vae": ["3", 0] },
+                  "_meta": { "title": "Encode reference 4 [slot 4]" } },
+          "63": { "class_type": "ReferenceLatent", "inputs": { "conditioning": ["53", 0], "latent": ["62", 0] } },
+          "70": { "class_type": "LoadImage", "inputs": { "image": "e.png" }, "_meta": { "title": "Reference 5 [slot 5]" } },
+          "71": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["70", 0], "megapixels": 1.0 },
+                  "_meta": { "title": "Reference 5 to 1 MP [slot 5]" } },
+          "72": { "class_type": "VAEEncode", "inputs": { "pixels": ["71", 0], "vae": ["3", 0] },
+                  "_meta": { "title": "Encode reference 5 [slot 5]" } },
+          "73": { "class_type": "ReferenceLatent", "inputs": { "conditioning": ["63", 0], "latent": ["72", 0] } }
+        }
+        """;
+
+    [Fact]
+    public void FewerImagesThanSlots_RemovesTheNodesMarkedWithAnEmptySlot()
+    {
+        var result = ComfyUiWorkflowPatcher.Patch(
+            ChainedFiveSlotEditTemplate, Request(), inputImageNames: ["one.png", "two.png"]);
+
+        var graph = JsonNode.Parse(result.GraphJson)!.AsObject();
+        graph.Select(p => p.Key).Should().BeEquivalentTo(
+            ["3", "4", "9", "12", "21", "22", "40", "41", "42", "43", "53", "63", "73"],
+            "slots 3-5 lose their LoadImage, scale and VAEEncode nodes; the ReferenceLatent chain stays");
+        graph["40"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("two.png");
+        graph["43"]!["inputs"]!["latent"]!.AsArray()[0]!.GetValue<string>().Should().Be("42",
+            "slot 2 has an image, so its chain stays whole");
+        foreach (var id in new[] { "53", "63", "73" })
+        {
+            graph[id]!["inputs"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["conditioning"],
+                $"ReferenceLatent {id} passes the conditioning through without its latent");
+        }
+        graph["9"]!["inputs"]!["conditioning"]!.AsArray()[0]!.GetValue<string>().Should().Be("73",
+            "the guider stays wired to the end of the chain");
+        result.PromptTargetDescription.Should().Contain("3 empty slot(s) removed with 6 [slot k] node(s)");
+    }
+
     [Fact]
     public void WithoutImageInputNames_SlotsFollowTheNodeIds()
     {
