@@ -38,6 +38,12 @@ if ($csprojText -notmatch [regex]::Escape($tfm)) {
 
 if (-not $SkipClean) {
     Write-Host 'Cleaning Release output...' -ForegroundColor Cyan
+    # Clean does not restore, and fails with NETSDK1112 when the assets file was last restored
+    # without the RID (e.g. by dotnet test or a Debug build).
+    dotnet restore $project -r $rid -p:WindowsPackageType=None | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet restore failed with exit code $LASTEXITCODE"
+    }
     dotnet clean $project -c Release -f $tfm -r $rid -p:WindowsPackageType=None | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet clean failed with exit code $LASTEXITCODE"
