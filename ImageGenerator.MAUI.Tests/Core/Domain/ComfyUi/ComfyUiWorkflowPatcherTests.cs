@@ -435,6 +435,16 @@ public class ComfyUiWorkflowPatcherTests
         ComfyUiWorkflowPatcher.FindDenoiseSlot(
             """
             {
+              "6": { "class_type": "BasicScheduler", "inputs": { "denoise": 1.0 } },
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "21": { "class_type": "VAEEncode", "inputs": { "pixels": ["12", 0] } },
+              "22": { "class_type": "ReferenceLatent", "inputs": { "latent": ["21", 0] } }
+            }
+            """).Should().BeNull("a core edit VAE-encodes its image as a reference, not as the starting latent");
+
+        ComfyUiWorkflowPatcher.FindDenoiseSlot(
+            """
+            {
               "6": { "class_type": "BasicScheduler", "inputs": { "denoise": 0.5 } },
               "7": { "class_type": "KSampler", "inputs": { "denoise": 0.3 } },
               "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
@@ -462,7 +472,7 @@ public class ComfyUiWorkflowPatcherTests
     }
 
     [Fact]
-    public void TakesReferenceImages_TrueWhenAnInputImageReachesAnImageKInput()
+    public void TakesReferenceImages_TrueWhenAnInputImageReachesAReferenceInput()
     {
         // Edit: the image goes straight into the conditioning's reference input.
         ComfyUiWorkflowPatcher.TakesReferenceImages(
@@ -481,6 +491,16 @@ public class ComfyUiWorkflowPatcherTests
               "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
               "16": { "class_type": "ImageUpscaleWithModel", "inputs": { "image": ["12", 0] } },
               "17": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["16", 0] } }
+            }
+            """).Should().BeTrue();
+
+        // Core edit: the encoded image reaches a ReferenceLatent node.
+        ComfyUiWorkflowPatcher.TakesReferenceImages(
+            """
+            {
+              "12": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "21": { "class_type": "VAEEncode", "inputs": { "pixels": ["12", 0] } },
+              "22": { "class_type": "ReferenceLatent", "inputs": { "latent": ["21", 0] } }
             }
             """).Should().BeTrue();
 

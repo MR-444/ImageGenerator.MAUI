@@ -37,9 +37,9 @@ public interface IComfyUiCheckpointService
     Task<int> GetWorkflowInputImageCountAsync(string workflowName, CancellationToken ct = default);
 
     /// <summary>
-    /// True when the workflow's input images reach an <c>image_&lt;k&gt;</c> input, i.e. it edits
-    /// them (see <c>ComfyUiWorkflowPatcher.TakesReferenceImages</c>). False on missing or
-    /// unreadable files.
+    /// True when the workflow's input images reach an <c>image_&lt;k&gt;</c> input or a
+    /// <c>ReferenceLatent</c> node, i.e. it edits them (see
+    /// <c>ComfyUiWorkflowPatcher.TakesReferenceImages</c>). False on missing or unreadable files.
     /// </summary>
     Task<bool> GetWorkflowTakesReferenceImagesAsync(string workflowName, CancellationToken ct = default);
 

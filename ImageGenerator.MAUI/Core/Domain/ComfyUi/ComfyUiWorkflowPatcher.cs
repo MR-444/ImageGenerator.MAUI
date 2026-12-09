@@ -32,6 +32,7 @@ public static partial class ComfyUiWorkflowPatcher
     private const string VaeEncodeClassPrefix = "VAEEncode";
     private const string ResolutionSelectorClass = "ResolutionSelector";
     private const string ImageScaleToTotalPixelsClass = "ImageScaleToTotalPixels";
+    private const string ReferenceLatentClass = "ReferenceLatent";
     private const string CheckpointLoaderClass = "CheckpointLoaderSimple";
     private const string UnetLoaderClass = "UNETLoader";
     private const string UnetLoaderGgufClass = "UnetLoaderGGUF";
@@ -127,10 +128,11 @@ public static partial class ComfyUiWorkflowPatcher
     }
 
     /// <summary>
-    /// True when an input image reaches an input named <c>image_&lt;k&gt;</c> (a conditioning
-    /// node's reference images), directly or through nodes in between such as an upscaler: the
-    /// workflow edits its input images rather than using one as a starting latent (img2img) or
-    /// upscaling it. A probe, so it never throws; UI-format saves and unparseable files report false.
+    /// True when an input image reaches a conditioning node's reference input, directly or through
+    /// nodes in between such as an upscaler or a VAEEncode: an input named <c>image_&lt;k&gt;</c>,
+    /// or a core <c>ReferenceLatent</c> node. The workflow then edits its input images rather than
+    /// using one as a starting latent (img2img) or upscaling it. A probe, so it never throws;
+    /// UI-format saves and unparseable files report false.
     /// </summary>
     public static bool TakesReferenceImages(string templateJson)
     {
@@ -139,13 +141,17 @@ public static partial class ComfyUiWorkflowPatcher
             if (JsonNode.Parse(templateJson) is not JsonObject root || root["nodes"] is JsonArray)
                 return false;
 
-            return LinksFromInputImages(CollectNodes(root)).Any(link => IsImageSlotKey(link.InputKey));
+            return TakesReferenceImages(CollectNodes(root));
         }
         catch (JsonException)
         {
             return false;
         }
     }
+
+    private static bool TakesReferenceImages(List<(string Id, string ClassType, JsonObject Inputs)> nodes) =>
+        LinksFromInputImages(nodes).Any(link =>
+            IsImageSlotKey(link.InputKey) || link.ClassType == ReferenceLatentClass);
 
     private static bool IsImageSlotKey(string key) =>
         key.StartsWith("image_", StringComparison.Ordinal) && int.TryParse(key["image_".Length..], out _);
@@ -188,8 +194,9 @@ public static partial class ComfyUiWorkflowPatcher
     /// The workflow's strength (denoise) slot, as its baked value: an input image is VAE-encoded
     /// into the starting latent (img2img or inpainting) and EXACTLY ONE node has a literal numeric
     /// <c>denoise</c> (two would make the target ambiguous, as with the upscale factor). Null
-    /// otherwise: text-to-image graphs carry <c>denoise: 1.0</c> too, and an edit or upscale
-    /// graph has no encoded latent for a lower value to keep. A probe, so it never throws.
+    /// otherwise: text-to-image graphs carry <c>denoise: 1.0</c> too, an upscale graph has no
+    /// encoded latent for a lower value to keep, and an edit encodes its images as references,
+    /// not as the starting latent. A probe, so it never throws.
     /// </summary>
     public static double? FindDenoiseSlot(string templateJson)
     {
@@ -215,7 +222,7 @@ public static partial class ComfyUiWorkflowPatcher
         var literal = nodes
             .Where(n => n.Inputs["denoise"]?.GetValueKind() == JsonValueKind.Number)
             .ToList();
-        if (literal.Count != 1) return null;
+        if (literal.Count != 1 || TakesReferenceImages(nodes)) return null;
 
         var encodesInputImage = LinksFromInputImages(nodes)
             .Any(link => link.ClassType.StartsWith(VaeEncodeClassPrefix, StringComparison.Ordinal));
