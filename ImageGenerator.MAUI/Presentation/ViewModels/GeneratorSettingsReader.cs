@@ -23,7 +23,7 @@ namespace ImageGenerator.MAUI.Presentation.ViewModels;
 internal sealed class GeneratorSettingsReader(AppSettingsCoordinator? settings)
 {
     /// <summary>The Ollama endpoint the Local provider talks to: the generator's setting, else the
-    /// default (fireEngine). Shared by the model rows' base URLs and the GPU-gate same-host check.</summary>
+    /// default (127.0.0.1). Shared by the model rows' base URLs and the GPU-gate same-host check.</summary>
     public string OllamaBaseUrl =>
         settings?.OllamaBaseUrl is { Length: > 0 } u ? u : ModelConstants.Ollama.DefaultBaseUrl;
 

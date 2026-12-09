@@ -160,7 +160,7 @@ public static class MauiProgram
         builder.Services.AddHttpClient(OllamaModelCatalog.HttpClientName, client =>
             client.Timeout = TimeSpan.FromSeconds(5));
 
-        // No BaseAddress: the Ollama endpoint (e.g. the user's fireEngine box) is a runtime setting, so
+        // No BaseAddress: the Ollama endpoint (e.g. a GPU server on the LAN) is a runtime setting, so
         // the transport composes the absolute URL per request. This is the FREE local path for the prompt
         // builder and AI caption tools. A large local model (e.g. a 27B) cold-loads into VRAM and then
         // generates, which easily exceeds a couple of minutes on the first call, so the per-attempt
@@ -190,7 +190,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<PollinationsImageGenerationService>();
         builder.Services.AddSingleton<ComfyUiImageGenerationService>();
         builder.Services.AddSingleton<IComfyUiVramService, ComfyUiVramService>();
-        // One permit shared by ComfyUI renders + local Ollama prompt/AI work: they share fireEngine's
+        // One permit shared by ComfyUI renders + local Ollama prompt/AI work: they share the GPU server's
         // VRAM, so only one GPU workload runs at a time (see GpuGate / IGpuGate).
         builder.Services.AddSingleton<IGpuGate, GpuGate>();
         builder.Services.AddSingleton<IImageGenerationService, ImageGenerationDispatcher>();

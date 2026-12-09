@@ -191,14 +191,14 @@ public partial class GeneratorViewModelTests
     public async Task RefreshOllamaModels_CachesTheListForTheNextLaunch()
     {
         var vm = OllamaVm(out var catalog, out var store);
-        vm.Settings.OllamaBaseUrl = "http://fireengine:11434";
+        vm.Settings.OllamaBaseUrl = "http://gpu-box:11434";
         catalog.Setup(c => c.ListModelInfosAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Model("llama3.1"), Model("gemma3:27b", vision: true)]);
 
         await vm.Settings.RefreshOllamaModelsCommand.ExecuteAsync(null);
 
         store.Verify(s => s.PersistOllamaModels(
-            "http://fireengine:11434",
+            "http://gpu-box:11434",
             It.Is<IReadOnlyList<string>>(m => m.SequenceEqual(new[] { "llama3.1", "gemma3:27b" })),
             It.Is<IReadOnlyList<string>>(v => v.SequenceEqual(new[] { "gemma3:27b" }))), Times.Once);
     }

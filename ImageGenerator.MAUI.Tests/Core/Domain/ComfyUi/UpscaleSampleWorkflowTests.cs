@@ -58,7 +58,7 @@ public class UpscaleSampleWorkflowTests
     [Fact]
     public void HostDependencies_NoNewNodePacksSneakIn()
     {
-        // Everything a fireEngine upscale needs: stock nodes plus the UltimateSDUpscale pack.
+        // Everything an upscale on the GPU server needs: stock nodes plus the UltimateSDUpscale pack.
         string[] allowed =
         [
             "LoadImage", "CheckpointLoaderSimple", "CLIPTextEncode", "ControlNetLoader",

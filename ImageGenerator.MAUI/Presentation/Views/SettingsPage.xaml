@@ -152,7 +152,7 @@
                     <Label Text="Local Ollama server for the prompt builder, mutation, enrichment and image observation — free, no token. Each tool picks its own model on its page."
                            Style="{StaticResource HelperText}" />
                     <Entry Text="{Binding Settings.OllamaBaseUrl, Mode=TwoWay}"
-                           Placeholder="http://fireengine:11434"
+                           Placeholder="http://127.0.0.1:11434"
                            Keyboard="Url"
                            SemanticProperties.Description="Base URL of the local Ollama server"
                            AutomationId="OllamaBaseUrlEntry" />

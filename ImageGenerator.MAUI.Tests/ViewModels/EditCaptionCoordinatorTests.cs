@@ -115,22 +115,22 @@ public class EditCaptionCoordinatorTests
     [Fact]
     public async Task ALocalModelOnTheComfyUiHost_TakesTheGpuGate_AndIsUnloadedAfterwards()
     {
-        _settings.ComfyUiBaseUrl = "http://fireengine:8188";
-        _settings.OllamaBaseUrl = "http://fireengine:11434";
+        _settings.ComfyUiBaseUrl = "http://gpu-box:8188";
+        _settings.OllamaBaseUrl = "http://gpu-box:11434";
         var coordinator = Build();
 
         await coordinator.ExpandCommand.ExecuteAsync(null);
 
         _gate.Acquired.Should().Be(1);
         _gate.Released.Should().Be(1);
-        _ollama.Verify(o => o.UnloadAsync("http://fireengine:11434", "qwen3-vl:32b", CancellationToken.None), Times.Once);
+        _ollama.Verify(o => o.UnloadAsync("http://gpu-box:11434", "qwen3-vl:32b", CancellationToken.None), Times.Once);
     }
 
     [Fact]
     public async Task ALocalModelOnAnotherHost_DoesNotWaitForTheGpu()
     {
         _settings.ComfyUiBaseUrl = "http://127.0.0.1:8188";
-        _settings.OllamaBaseUrl = "http://fireengine:11434";
+        _settings.OllamaBaseUrl = "http://gpu-box:11434";
         var coordinator = Build();
 
         await coordinator.ExpandCommand.ExecuteAsync(null);
@@ -143,8 +143,8 @@ public class EditCaptionCoordinatorTests
     {
         _store.PersistLlmProvider(ModelRole.EditCaption, ModelProvider.OpenRouter);
         _store.PersistLlmModel(ModelRole.EditCaption, ModelProvider.OpenRouter, "google/some-vision");
-        _settings.ComfyUiBaseUrl = "http://fireengine:8188";
-        _settings.OllamaBaseUrl = "http://fireengine:11434";
+        _settings.ComfyUiBaseUrl = "http://gpu-box:8188";
+        _settings.OllamaBaseUrl = "http://gpu-box:11434";
         var coordinator = Build();
 
         await coordinator.ExpandCommand.ExecuteAsync(null);

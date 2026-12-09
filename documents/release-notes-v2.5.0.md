@@ -13,6 +13,7 @@
 - **Aspect-ratio and megapixel pickers only where they do something.** A ComfyUI workflow without a `ResolutionSelector` hides both pickers. One that scales its input image with a single `ImageScaleToTotalPixels` keeps the megapixel picker, starting at the workflow's value. The metadata no longer reports a size the render never used
 - **Aspect ratio per model.** Each non-ComfyUI model remembers its own aspect ratio, and switching through Ideogram V4 no longer resets the GPT models to 1:1
 - **Input image tiles** show a 512 px thumbnail instead of the full image
+- **Ollama default address** is now `http://127.0.0.1:11434`, Ollama's standard address on the same PC. If Ollama runs on another machine and the Settings field was left empty, enter its address there once
 
 ## Fixes
 

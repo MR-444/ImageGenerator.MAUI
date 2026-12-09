@@ -1,7 +1,7 @@
 namespace ImageGenerator.MAUI.Infrastructure.Interfaces;
 
 /// <summary>
-/// Process-wide serialization gate for work that targets the user's single local GPU box ("fireEngine").
+/// Process-wide serialization gate for work that targets the single GPU server that runs ComfyUI and Ollama.
 /// ComfyUI rendering and local Ollama prompt/AI work share the same VRAM, so loading both models at
 /// once thrashes/OOMs and the Ollama call hangs to its timeout. Both paths acquire this gate so only one
 /// GPU workload runs at a time. Cloud tiers and non-local providers never acquire it.

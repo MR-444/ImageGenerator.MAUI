@@ -36,7 +36,7 @@ public sealed class OllamaModelCatalogTests
             """{"models":[{"name":"qwen3-vl","capabilities":["vision","completion"]},{"name":"nomic","capabilities":["embedding"]}]}""")));
         var catalog = new OllamaModelCatalog(factory, NullLogger<OllamaModelCatalog>.Instance);
 
-        var models = await catalog.ListModelInfosAsync("http://fireengine:11434");
+        var models = await catalog.ListModelInfosAsync("http://gpu-box:11434");
 
         // Every client (the /api/tags list + any /api/show vision probe) comes from the short-timeout
         // catalog client. "nomic" lacks vision in /api/tags, so it triggers one /api/show probe; the
@@ -59,7 +59,7 @@ public sealed class OllamaModelCatalogTests
         var factory = new CapturingFactory(new HttpClient(new RoutingHandler()));
         var catalog = new OllamaModelCatalog(factory, NullLogger<OllamaModelCatalog>.Instance);
 
-        var models = await catalog.ListModelInfosAsync("http://fireengine:11434");
+        var models = await catalog.ListModelInfosAsync("http://gpu-box:11434");
 
         models.Single(m => m.Name == "gemma4:31b").SupportsVision
             .Should().BeTrue("/api/show reports vision even though /api/tags omitted it");
@@ -75,7 +75,7 @@ public sealed class OllamaModelCatalogTests
         var factory = new CapturingFactory(new HttpClient(new JsonHandler("{}")));
         var catalog = new OllamaModelCatalog(factory, NullLogger<OllamaModelCatalog>.Instance);
 
-        await catalog.UnloadAsync("http://fireengine:11434", "qwen3-vl");
+        await catalog.UnloadAsync("http://gpu-box:11434", "qwen3-vl");
 
         factory.Names.Should().ContainSingle().Which.Should().Be(OllamaChatTransport.HttpClientName);
     }
@@ -85,11 +85,11 @@ public sealed class OllamaModelCatalogTests
     {
         var catalog = BuildCatalog(() => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
 
-        await catalog.UnloadAsync("http://fireengine:11434", "qwen3.5:27b");
+        await catalog.UnloadAsync("http://gpu-box:11434", "qwen3.5:27b");
 
         _requests.Should().ContainSingle();
         _requests[0].Method.Should().Be(HttpMethod.Post);
-        _requests[0].RequestUri!.AbsoluteUri.Should().Be("http://fireengine:11434/api/generate");
+        _requests[0].RequestUri!.AbsoluteUri.Should().Be("http://gpu-box:11434/api/generate");
         _bodies[0].Should().Contain("\"model\":\"qwen3.5:27b\"").And.Contain("\"keep_alive\":0");
     }
 
@@ -99,7 +99,7 @@ public sealed class OllamaModelCatalogTests
         var catalog = BuildCatalog(() => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
 
         await catalog.UnloadAsync("", "qwen3.5:27b");
-        await catalog.UnloadAsync("http://fireengine:11434", "");
+        await catalog.UnloadAsync("http://gpu-box:11434", "");
 
         _requests.Should().BeEmpty();
     }
@@ -109,7 +109,7 @@ public sealed class OllamaModelCatalogTests
     {
         var catalog = BuildCatalog(() => throw new HttpRequestException("server down"));
 
-        var act = async () => await catalog.UnloadAsync("http://fireengine:11434", "qwen3.5:27b");
+        var act = async () => await catalog.UnloadAsync("http://gpu-box:11434", "qwen3.5:27b");
 
         await act.Should().NotThrowAsync("the unload is a best-effort GPU-free, not part of the result");
     }
@@ -165,7 +165,7 @@ public sealed class OllamaModelCatalogTests
     {
         var catalog = BuildCatalog(() => Oks("""{"models":[]}"""));
 
-        var models = await catalog.ListModelInfosAsync("http://fireengine:11434");
+        var models = await catalog.ListModelInfosAsync("http://gpu-box:11434");
 
         models.Should().BeEmpty();
     }

@@ -153,8 +153,8 @@ public partial class GeneratorViewModelTests
     {
         var gate = new FakeGpuGate();
         var vm = BuildGatedViewModel(gate);
-        vm.Settings.ComfyUiBaseUrl = "http://fireengine:8188";
-        vm.Settings.OllamaBaseUrl = "http://fireengine:11434";
+        vm.Settings.ComfyUiBaseUrl = "http://gpu-box:8188";
+        vm.Settings.OllamaBaseUrl = "http://gpu-box:11434";
         vm.Parameters.Model = "comfyui/test";
         vm.Parameters.Prompt = "a cat";
 
@@ -269,7 +269,7 @@ public partial class GeneratorViewModelTests
         _viewModel.Parameters.Model.Should().Be(ModelConstants.Flux.Klein4b);
     }
 
-    // --- GPU gate: a ComfyUI render holds the shared fireEngine permit; cloud providers don't ---
+    // --- GPU gate: a ComfyUI render holds the shared GPU permit; cloud providers don't ---
 
     private GeneratorViewModel BuildGatedViewModel(IGpuGate gate) =>
         new(
@@ -291,8 +291,8 @@ public partial class GeneratorViewModelTests
     {
         var gate = new FakeGpuGate();
         var vm = BuildGatedViewModel(gate);
-        vm.Settings.ComfyUiBaseUrl = "http://fireEngine:8188";   // note the case difference vs the Ollama default
-        vm.Settings.OllamaBaseUrl = "http://fireengine:11434";
+        vm.Settings.ComfyUiBaseUrl = "http://GPU-Box:8188";   // note the case difference vs the Ollama default
+        vm.Settings.OllamaBaseUrl = "http://gpu-box:11434";
         vm.Parameters.Model = "comfyui/test";            // tokenless local provider
         vm.Parameters.Prompt = "a cat";
 
@@ -311,9 +311,9 @@ public partial class GeneratorViewModelTests
     {
         var gate = new FakeGpuGate();
         var vm = BuildGatedViewModel(gate);
-        vm.Settings.ComfyUiBaseUrl = "http://fireengine:8188";
-        vm.Settings.OllamaBaseUrl = "http://fireengine:11434";
-        vm.Parameters.Model = ModelConstants.Flux.Pro11;  // Replicate — never touches fireEngine's VRAM
+        vm.Settings.ComfyUiBaseUrl = "http://gpu-box:8188";
+        vm.Settings.OllamaBaseUrl = "http://gpu-box:11434";
+        vm.Parameters.Model = ModelConstants.Flux.Pro11;  // Replicate — never touches the GPU server's VRAM
         vm.Parameters.ApiToken = "valid-token";
         vm.Parameters.Prompt = "a cat";
 

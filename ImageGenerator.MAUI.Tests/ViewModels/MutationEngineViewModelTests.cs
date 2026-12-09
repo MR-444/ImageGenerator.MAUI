@@ -721,7 +721,7 @@ public class MutationEngineViewModelTests
         catalog.UnloadCalls.Should().Be(0, "cloud tiers hold no local VRAM");
     }
 
-    // ---- GPU gate: Local mutation shares fireEngine's VRAM with ComfyUI, so it takes the gate ----
+    // ---- GPU gate: Local mutation shares the GPU server's VRAM with ComfyUI, so it takes the gate ----
 
     [Fact]
     public async Task MutateWithAi_LocalTier_SameHost_AcquiresAndReleasesGpuGate()
@@ -729,7 +729,7 @@ public class MutationEngineViewModelTests
         var gate = new FakeGpuGate();
         var sut = CreateSutWithAiAndGate(
             new FailingMutationLlm(), new StubOllamaCatalog(), gate,
-            BuildGenerator("http://fireEngine:8188", "http://fireengine:11434"));
+            BuildGenerator("http://GPU-Box:8188", "http://gpu-box:11434"));
         sut.SetBaseForTest(MutationTestData.BaseCaption());
         sut.IsAiMode = true;
         Pick(sut, ModelProvider.Local);
@@ -747,7 +747,7 @@ public class MutationEngineViewModelTests
         var gate = new FakeGpuGate();
         var sut = CreateSutWithAiAndGate(
             new FailingMutationLlm(), new StubOllamaCatalog(), gate,
-            BuildGenerator("http://fireengine:8188", "http://fireengine:11434"));
+            BuildGenerator("http://gpu-box:8188", "http://gpu-box:11434"));
         sut.SetBaseForTest(MutationTestData.BaseCaption());
         sut.IsAiMode = true;
         Pick(sut, ModelProvider.Anthropic);

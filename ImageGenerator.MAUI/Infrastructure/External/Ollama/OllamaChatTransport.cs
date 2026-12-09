@@ -8,7 +8,7 @@ namespace ImageGenerator.MAUI.Infrastructure.External.Ollama;
 
 /// <summary>
 /// A raw <see cref="HttpClient"/> transport against a local Ollama server's NATIVE <c>/api/chat</c>
-/// endpoint (default the user's fireEngine box). It mirrors <see cref="AnthropicMessagesTransport"/>'s
+/// endpoint (default 127.0.0.1, or a GPU server set in Settings). It mirrors <see cref="AnthropicMessagesTransport"/>'s
 /// seam — same <see cref="ChatTurn"/> input, same "return the model's raw text" contract — so the caption
 /// mutator can route to it for a FREE technical round-trip (HTTP → structured output → validator/retry →
 /// batch) without paying Anthropic. Output quality is not a goal of this path; correctness of the plumbing

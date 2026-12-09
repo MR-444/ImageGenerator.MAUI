@@ -77,9 +77,9 @@ public static class ModelConstants
 
     public static class Ollama
     {
-        // The local Ollama server the AI caption mutator's free "Local" tier talks to. Defaults to the
-        // user's fireEngine box (the same machine that runs ComfyUI); overridable per-user in Settings.
-        public const string DefaultBaseUrl = "http://fireengine:11434";
+        // The Ollama server the free "Local" tier talks to: Ollama's standard address on this PC, like
+        // the ComfyUI default. A GPU server elsewhere on the LAN is set in Settings.
+        public const string DefaultBaseUrl = "http://127.0.0.1:11434";
 
         // There is deliberately NO default model. A hardcoded fallback ("qwen2.5") only looked like
         // a sensible default: the tier works with any installed json-schema-capable model, and which

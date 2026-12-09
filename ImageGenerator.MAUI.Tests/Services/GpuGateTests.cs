@@ -6,7 +6,7 @@ namespace ImageGenerator.MAUI.Tests.Services;
 
 /// <summary>
 /// The single-permit GPU gate that serializes ComfyUI renders against the local Ollama mutation tier
-/// (they share fireEngine's VRAM). These pin the primitive: only one holder at a time, cancellable waits,
+/// (they share the GPU server's VRAM). These pin the primitive: only one holder at a time, cancellable waits,
 /// and a release that can't leak or double-count a permit.
 /// </summary>
 public class GpuGateTests

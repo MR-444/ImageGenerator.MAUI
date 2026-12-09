@@ -3,8 +3,8 @@ namespace ImageGenerator.MAUI.Shared.Constants;
 /// <summary>
 /// Decides whether the ComfyUI server and the local Ollama tier sit on the same physical box, so the GPU
 /// gate only serializes when they actually share VRAM. A null/blank URL falls back to that subsystem's
-/// configured default (both default to the user's fireEngine box). Host comparison is case-insensitive —
-/// the persisted values differ in case in practice (e.g. "fireEngine" vs the "fireengine" default).
+/// configured default (both default to 127.0.0.1). Host comparison is case-insensitive, since a host
+/// name may be typed with different case in the two settings.
 /// </summary>
 public static class GpuColocation
 {

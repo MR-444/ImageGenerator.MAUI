@@ -643,7 +643,7 @@ public partial class MutationEngineViewModel : ObservableObject, IStatusOwner
         {
             var verb = breedSet is { Count: > 0 } ? "breed" : "produce";
 
-            // The Local tier runs on fireEngine's GPU, which ComfyUI also uses — take the shared GPU gate
+            // The Local tier runs on the GPU server, which ComfyUI also uses — take the shared GPU gate
             // so the Ollama model never co-loads with an in-flight render (that thrashes VRAM and hangs the
             // call to its timeout). Cloud tiers hold no local VRAM, and a split-host setup needs no gate.
             // Held only across the LLM calls + unload, then released BEFORE dispatch so the renders we hand

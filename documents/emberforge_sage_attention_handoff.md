@@ -7,15 +7,15 @@ apply it lives in this document; nothing references ltxmv code at runtime.
 
 SageAttention is a drop-in quantized attention kernel. Enabling it in a ComfyUI workflow is a
 **pure speed lever** — output is perceptually identical (it is not a sampler, LoRA, or quality
-setting). Measured on fireengine: an LTX video render went 2m07s → 1m34s (~26% faster); the same
+setting). Measured on the GPU server: an LTX video render went 2m07s → 1m34s (~26% faster); the same
 patch on the Ideogram-4 t2i graph shortens still generation proportionally. It applies per
 workflow run — no global ComfyUI setting, no side effects on workflows that don't opt in.
 
-## Host prerequisites (fireengine: ALREADY MET)
+## Host prerequisites (GPU server: ALREADY MET)
 
 - ComfyUI **KJNodes** custom-node pack (provides the patch node) — installed.
 - The `sageattention` python library in ComfyUI's venv + `triton-windows` — installed on
-  fireengine 2026-07-13. The patch node exists even without the library, but then **errors at
+  the GPU server 2026-07-13. The patch node exists even without the library, but then **errors at
   run time naming the missing lib** — keep the feature opt-in so that error surfaces instead of
   breaking a default path.
 
