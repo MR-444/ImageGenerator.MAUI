@@ -1,39 +1,461 @@
 {
-  "1": {"class_type": "UNETLoader", "_meta": {"title": "Ideogram 4.6 model"},
-        "inputs": {"unet_name": "ideogram46_bf16.safetensors", "weight_dtype": "default"}},
-  "2": {"class_type": "CLIPLoader", "_meta": {"title": "Qwen3-VL-8B (stock)"},
-        "inputs": {"clip_name": "qwen3vl_8b_fp8_scaled.safetensors", "type": "ideogram4", "device": "default"}},
-  "3": {"class_type": "VAELoader", "_meta": {"title": "Ideogram 4.6 VAE"},
-        "inputs": {"vae_name": "ideogram46_vae.safetensors"}},
-  "4": {"class_type": "CLIPTextEncode", "_meta": {"title": "Edit instruction (filled by the app)"},
-        "inputs": {"clip": ["2", 0], "text": "{\"instruction_caption\":{\"high_level_instruction\":\"Change the bicycle to deep green.\",\"content_change_instructions\":[{\"type\":\"object\",\"desc\":\"The bicycle frame becomes deep green.\"}],\"content_that_stay_the_same\":[{\"type\":\"scene\",\"desc\":\"Everything else in the image stays the same.\"}],\"style_change_instructions\":[],\"style_that_stay_the_same\":[{\"type\":\"style\",\"desc\":\"Lighting, colors and photographic style stay the same.\"}]}}"}},
-  "12": {"class_type": "LoadImage", "_meta": {"title": "Image to edit (uploaded by the app)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "15": {"class_type": "LoadImage", "_meta": {"title": "Reference image 2 (uploaded by the app; removed when unused)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "16": {"class_type": "LoadImage", "_meta": {"title": "Reference image 3 (uploaded by the app; removed when unused)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "17": {"class_type": "LoadImage", "_meta": {"title": "Reference image 4 (uploaded by the app; removed when unused)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "18": {"class_type": "LoadImage", "_meta": {"title": "Reference image 5 (uploaded by the app; removed when unused)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "5": {"class_type": "Ideogram46Conditioning",
-        "inputs": {"clip": ["2", 0], "vae": ["3", 0], "conditioning": ["4", 0], "image_1": ["12", 0],
-                   "image_2": ["15", 0], "image_3": ["16", 0], "image_4": ["17", 0], "image_5": ["18", 0], "prompt": "",
-                   "width": 1024, "height": 1024, "size_from": "first reference", "batch_size": 1}},
-  "6": {"class_type": "Ideogram46Scheduler",
-        "inputs": {"steps": 12, "width": ["5", 2], "height": ["5", 3], "mu": 1.25, "std": 2.25, "alpha": 0.25,
-                   "full_denoise_last_step": false}},
-  "7": {"class_type": "RandomNoise", "inputs": {"noise_seed": 0}},
-  "8": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
-  "9": {"class_type": "BasicGuider", "inputs": {"model": ["1", 0], "conditioning": ["5", 0]}},
-  "10": {"class_type": "SamplerCustomAdvanced",
-         "inputs": {"noise": ["7", 0], "guider": ["9", 0], "sampler": ["8", 0], "sigmas": ["6", 0],
-                    "latent_image": ["5", 1]}},
-  "11": {"class_type": "VAEDecode", "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
-  "14": {"class_type": "Ideogram46Snapback",
-         "inputs": {"image": ["11", 0], "reference": ["12", 0], "enabled": true, "change_threshold": 15.0,
-                    "blur": 8.0, "feather": 60.0, "shade_match": true}},
-  "13": {"class_type": "SaveImage",
-         "inputs": {"images": ["14", 0], "filename_prefix": "%date:yyyy-MM%/Ideogram46_edit_multi_%date:hhmmss%"}}
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "ideogram_4.6_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 model"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_fp8_scaled.safetensors",
+      "type": "ideogram4",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "Qwen3-VL-8B"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
+    "_meta": {
+      "title": "Flux.2 VAE (core applies the 4.6 normalization)"
+    }
+  },
+  "7": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 0
+    }
+  },
+  "8": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "{\"instruction_caption\":{\"high_level_instruction\":\"Change the bicycle to deep green.\",\"content_change_instructions\":[{\"type\":\"object\",\"desc\":\"The bicycle frame becomes deep green.\"}],\"content_that_stay_the_same\":[{\"type\":\"scene\",\"desc\":\"Everything else in the image stays the same.\"}],\"style_change_instructions\":[],\"style_that_stay_the_same\":[{\"type\":\"style\",\"desc\":\"Lighting, colors and photographic style stay the same.\"}]}}"
+    },
+    "_meta": {
+      "title": "Edit instruction (filled by the app)"
+    }
+  },
+  "12": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Image to edit (uploaded by the app) [slot 1]"
+    }
+  },
+  "17": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "input": [
+        "12",
+        0
+      ],
+      "resize_type": "stretch to multiple",
+      "resize_type.multiple": 32,
+      "scale_method": "lanczos"
+    },
+    "_meta": {
+      "title": "Sides to multiples of 32 (Snapback restores the exact size)"
+    }
+  },
+  "21": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "17",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "22": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "4",
+        0
+      ],
+      "latent": [
+        "21",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Reference image 1 (the image being edited)"
+    }
+  },
+  "23": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "17",
+        0
+      ]
+    }
+  },
+  "5": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": [
+        "23",
+        0
+      ],
+      "height": [
+        "23",
+        1
+      ],
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "Output size = image being edited"
+    }
+  },
+  "6": {
+    "class_type": "Ideogram4Scheduler",
+    "inputs": {
+      "steps": 12,
+      "width": [
+        "23",
+        0
+      ],
+      "height": [
+        "23",
+        1
+      ],
+      "mu": 1.25,
+      "std": 2.25,
+      "alpha": 0.25
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 schedule (12 / 1.25 / 2.25 / 0.25)"
+    }
+  },
+  "14": {
+    "class_type": "Ideogram46Snapback",
+    "inputs": {
+      "image": [
+        "11",
+        0
+      ],
+      "reference": [
+        "12",
+        0
+      ],
+      "change_threshold": 15.0,
+      "blur": 8.0,
+      "feather": 60.0,
+      "shade_match": true
+    },
+    "_meta": {
+      "title": "Snapback: keep the unchanged pixels of the original"
+    }
+  },
+  "9": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "conditioning": [
+        "73",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "7",
+        0
+      ],
+      "guider": [
+        "9",
+        0
+      ],
+      "sampler": [
+        "8",
+        0
+      ],
+      "sigmas": [
+        "6",
+        0
+      ],
+      "latent_image": [
+        "5",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "13": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "14",
+        0
+      ],
+      "filename_prefix": "%date:yyyy-MM%/Ideogram46_edit_multi_%date:hhmmss%"
+    }
+  },
+  "40": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Reference image 2 (uploaded by the app; removed when unused) [slot 2]"
+    }
+  },
+  "41": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "40",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 1.0,
+      "resolution_steps": 32
+    },
+    "_meta": {
+      "title": "Reference 2 to 1 MP [slot 2]"
+    }
+  },
+  "42": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "41",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Encode reference 2 [slot 2]"
+    }
+  },
+  "43": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "22",
+        0
+      ],
+      "latent": [
+        "42",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Reference image 2 (passes the conditioning through when its slot is removed)"
+    }
+  },
+  "50": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Reference image 3 (uploaded by the app; removed when unused) [slot 3]"
+    }
+  },
+  "51": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "50",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 1.0,
+      "resolution_steps": 32
+    },
+    "_meta": {
+      "title": "Reference 3 to 1 MP [slot 3]"
+    }
+  },
+  "52": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "51",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Encode reference 3 [slot 3]"
+    }
+  },
+  "53": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "43",
+        0
+      ],
+      "latent": [
+        "52",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Reference image 3 (passes the conditioning through when its slot is removed)"
+    }
+  },
+  "60": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Reference image 4 (uploaded by the app; removed when unused) [slot 4]"
+    }
+  },
+  "61": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "60",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 1.0,
+      "resolution_steps": 32
+    },
+    "_meta": {
+      "title": "Reference 4 to 1 MP [slot 4]"
+    }
+  },
+  "62": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "61",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Encode reference 4 [slot 4]"
+    }
+  },
+  "63": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "53",
+        0
+      ],
+      "latent": [
+        "62",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Reference image 4 (passes the conditioning through when its slot is removed)"
+    }
+  },
+  "70": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Reference image 5 (uploaded by the app; removed when unused) [slot 5]"
+    }
+  },
+  "71": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "70",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 1.0,
+      "resolution_steps": 32
+    },
+    "_meta": {
+      "title": "Reference 5 to 1 MP [slot 5]"
+    }
+  },
+  "72": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "71",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Encode reference 5 [slot 5]"
+    }
+  },
+  "73": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "63",
+        0
+      ],
+      "latent": [
+        "72",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Reference image 5 (passes the conditioning through when its slot is removed)"
+    }
+  }
 }

@@ -8,12 +8,14 @@ using Image = SixLabors.ImageSharp.Image;
 namespace ImageGenerator.MAUI.Infrastructure.External.ComfyUi;
 
 /// <summary>
-/// Keeps the reference images of an Ideogram 4.6 edit inside the model's reference budget, so
-/// the conditioning node does not reject the job after the upload. The node snaps every reference
-/// to at most 4096×4096 px of area and to multiples of 32 px, counts one token per 32×32 tile, and
-/// refuses more than 20480 tokens over all references. Image 1 is the image being edited (it sets
-/// the output size and Snapback restores from it), so it is never touched; images 2 and on are
-/// scaled down together, by the same factor, until the total fits.
+/// Keeps the reference images of an Ideogram 4.6 edit inside the reference budget of the
+/// ComfyUI-Ideogram46 node pack's conditioning node (ComfyUI before v0.48.0), so the node does not
+/// reject the job after the upload. Workflows on the core nodes scale their references themselves.
+/// The node snaps every reference to at most 4096×4096 px of area and to multiples of 32 px,
+/// counts one token per 32×32 tile, and refuses more than 20480 tokens over all references.
+/// Image 1 is the image being edited (it sets the output size and Snapback restores from it), so
+/// it is never touched; images 2 and on are scaled down together, by the same factor, until the
+/// total fits.
 /// </summary>
 internal static class Ideogram46ReferenceBudget
 {

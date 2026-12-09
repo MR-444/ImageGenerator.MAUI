@@ -1,31 +1,197 @@
 {
-  "1": {"class_type": "UNETLoader", "_meta": {"title": "Ideogram 4.6 model"},
-        "inputs": {"unet_name": "ideogram46_bf16.safetensors", "weight_dtype": "default"}},
-  "2": {"class_type": "CLIPLoader", "_meta": {"title": "Qwen3-VL-8B (stock)"},
-        "inputs": {"clip_name": "qwen3vl_8b_fp8_scaled.safetensors", "type": "ideogram4", "device": "default"}},
-  "3": {"class_type": "VAELoader", "_meta": {"title": "Ideogram 4.6 VAE"},
-        "inputs": {"vae_name": "ideogram46_vae.safetensors"}},
-  "4": {"class_type": "CLIPTextEncode", "_meta": {"title": "Prompt: the image you want (filled by the app)"},
-        "inputs": {"clip": ["2", 0], "text": "{\"high_level_description\":\"A single ceramic coffee mug on a wooden table, a simple eye-level still-life photograph in soft window light.\",\"style_description\":{\"aesthetics\":\"calm, minimal, warm\",\"lighting\":\"soft diffused window light from the left, gentle shadows\",\"photo\":\"50mm lens, f/2.8, shallow depth of field\",\"medium\":\"photograph\",\"color_palette\":[\"#F2EDE4\",\"#8A5A3C\",\"#2E2A27\"]},\"compositional_deconstruction\":{\"background\":\"A plain warm off-white wall, softly out of focus.\",\"elements\":[{\"type\":\"obj\",\"bbox\":[330,320,780,680],\"desc\":\"A matte cream ceramic coffee mug with a rounded handle on the right, filled with black coffee, a faint wisp of steam rising\",\"color_palette\":[\"#F2EDE4\",\"#2E2A27\"]},{\"type\":\"obj\",\"bbox\":[700,0,1000,1000],\"desc\":\"The edge of a walnut wooden table with visible grain, running across the bottom of the frame\",\"color_palette\":[\"#8A5A3C\"]}]}}"}},
-  "12": {"class_type": "LoadImage", "_meta": {"title": "Source image (uploaded by the app)"},
-         "inputs": {"image": "ideogram46_bicycle.png"}},
-  "15": {"class_type": "ImageScaleToTotalPixels", "_meta": {"title": "Scale to 4 MP, sides multiples of 16"},
-         "inputs": {"image": ["12", 0], "upscale_method": "lanczos", "megapixels": 4.0, "resolution_steps": 16}},
-  "16": {"class_type": "GetImageSize", "inputs": {"image": ["15", 0]}},
-  "17": {"class_type": "VAEEncode", "inputs": {"pixels": ["15", 0], "vae": ["3", 0]}},
-  "5": {"class_type": "Ideogram46Conditioning",
-        "inputs": {"clip": ["2", 0], "conditioning": ["4", 0], "prompt": "",
-                   "width": 1024, "height": 1024, "size_from": "width/height", "batch_size": 1}},
-  "6": {"class_type": "Ideogram46Scheduler", "_meta": {"title": "Scheduler (denoise: how much is redrawn)"},
-        "inputs": {"steps": 12, "width": ["16", 0], "height": ["16", 1], "mu": 1.25, "std": 2.25, "alpha": 0.25,
-                   "full_denoise_last_step": false, "denoise": 0.5}},
-  "7": {"class_type": "RandomNoise", "inputs": {"noise_seed": 0}},
-  "8": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
-  "9": {"class_type": "BasicGuider", "inputs": {"model": ["1", 0], "conditioning": ["5", 0]}},
-  "10": {"class_type": "SamplerCustomAdvanced",
-         "inputs": {"noise": ["7", 0], "guider": ["9", 0], "sampler": ["8", 0], "sigmas": ["6", 0],
-                    "latent_image": ["17", 0]}},
-  "11": {"class_type": "VAEDecode", "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
-  "13": {"class_type": "SaveImage",
-         "inputs": {"images": ["11", 0], "filename_prefix": "%date:yyyy-MM%/Ideogram46_img2img_%date:hhmmss%"}}
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "ideogram_4.6_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 model"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_fp8_scaled.safetensors",
+      "type": "ideogram4",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "Qwen3-VL-8B"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
+    "_meta": {
+      "title": "Flux.2 VAE (core applies the 4.6 normalization)"
+    }
+  },
+  "7": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 0
+    }
+  },
+  "8": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "{\"high_level_description\":\"A single ceramic coffee mug on a wooden table, a simple eye-level still-life photograph in soft window light.\",\"style_description\":{\"aesthetics\":\"calm, minimal, warm\",\"lighting\":\"soft diffused window light from the left, gentle shadows\",\"photo\":\"50mm lens, f/2.8, shallow depth of field\",\"medium\":\"photograph\",\"color_palette\":[\"#F2EDE4\",\"#8A5A3C\",\"#2E2A27\"]},\"compositional_deconstruction\":{\"background\":\"A plain warm off-white wall, softly out of focus.\",\"elements\":[{\"type\":\"obj\",\"bbox\":[330,320,780,680],\"desc\":\"A matte cream ceramic coffee mug with a rounded handle on the right, filled with black coffee, a faint wisp of steam rising\",\"color_palette\":[\"#F2EDE4\",\"#2E2A27\"]},{\"type\":\"obj\",\"bbox\":[700,0,1000,1000],\"desc\":\"The edge of a walnut wooden table with visible grain, running across the bottom of the frame\",\"color_palette\":[\"#8A5A3C\"]}]}}"
+    },
+    "_meta": {
+      "title": "Prompt: the image you want (filled by the app)"
+    }
+  },
+  "12": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ideogram46_bicycle.png"
+    },
+    "_meta": {
+      "title": "Source image (uploaded by the app)"
+    }
+  },
+  "15": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "12",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 4.0,
+      "resolution_steps": 16
+    },
+    "_meta": {
+      "title": "Scale to 4 MP, sides multiples of 16"
+    }
+  },
+  "16": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "15",
+        0
+      ]
+    }
+  },
+  "17": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "15",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "Ideogram4Scheduler",
+    "inputs": {
+      "steps": 12,
+      "width": [
+        "16",
+        0
+      ],
+      "height": [
+        "16",
+        1
+      ],
+      "mu": 1.25,
+      "std": 2.25,
+      "alpha": 0.25
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 schedule (12 / 1.25 / 2.25 / 0.25)"
+    }
+  },
+  "18": {
+    "class_type": "SplitSigmasDenoise",
+    "inputs": {
+      "sigmas": [
+        "6",
+        0
+      ],
+      "denoise": 0.7
+    },
+    "_meta": {
+      "title": "Denoise: how much is redrawn (set by the app)"
+    }
+  },
+  "9": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "conditioning": [
+        "4",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "7",
+        0
+      ],
+      "guider": [
+        "9",
+        0
+      ],
+      "sampler": [
+        "8",
+        0
+      ],
+      "sigmas": [
+        "18",
+        1
+      ],
+      "latent_image": [
+        "17",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "13": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "11",
+        0
+      ],
+      "filename_prefix": "%date:yyyy-MM%/Ideogram46_img2img_%date:hhmmss%"
+    }
+  }
 }

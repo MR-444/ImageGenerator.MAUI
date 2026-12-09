@@ -68,9 +68,9 @@ At minimum, a workflow needs a `CLIPTextEncode` with literal text and a `SaveIma
 
 The app also handles a few special cases:
 
-- **Input images:** a workflow with `LoadImage` nodes shows the Input Image card, with one slot per `LoadImage`. Image *k* goes to the `LoadImage` wired into an input named `image_k` (otherwise slots follow node ids), and empty slots are removed from the graph together with their links. Images up to 4096 px are uploaded as they are; a PNG stays lossless.
+- **Input images:** a workflow with `LoadImage` nodes shows the Input Image card, with one slot per `LoadImage`. Image *k* goes to the `LoadImage` wired into an input named `image_k` (otherwise slots follow node ids), and empty slots are removed from the graph together with their links. A slot also takes the nodes whose title carries the same `[slot k]` marker as its `LoadImage`, such as the scale and encode nodes of a reference chain. Images up to 4096 px are uploaded as they are; a PNG stays lossless.
 - **Strength:** an img2img workflow (an input image VAE-encoded into the starting latent, exactly one literal `denoise`) gets a Strength slider that starts at the workflow's value.
-- **Edit helper:** an edit workflow (an input image reaching an input named `image_k`) gets the Edit helper. It turns a short request such as *remove the bicycle* into an Ideogram instruction caption, using a vision model (Ollama or OpenRouter) and Ideogram's image-to-image system prompt. For Ideogram 4.6 the app also keeps the reference images inside the node's 20480-token budget, scaling down images 2 and on if needed.
+- **Edit helper:** an edit workflow (an input image reaching an input named `image_k` or a `ReferenceLatent` node) gets the Edit helper. It turns a short request such as *remove the bicycle* into an Ideogram instruction caption, using a vision model (Ollama or OpenRouter) and Ideogram's image-to-image system prompt.
 - **Upscaling:** a `LoadImage` workflow whose file name contains *upscale* is the target of **Upscale after render**. The finished render is fed into it, and both files are kept (the second with an `_upscaled` suffix). If the workflow has a single literal `upscale_by`, a factor picker appears.
 - **Krea-2 LoRAs:** a workflow whose `CLIPLoader` has `type: "krea2"` gets a LoRA picker and a strength slider. The list comes from the server's `/models/loras`, and the LoRA is injected as `LoraLoaderModelOnly`. The catalog lists every file in `models/loras` without compatibility labels, so pick only LoRAs trained for Krea-2.
 - **SageAttention:** an optional Settings switch injects the KJNodes SageAttention patch into compatible model loaders. This requires KJNodes and the `sageattention` library on the server.
@@ -80,19 +80,18 @@ Sample workflows are in [`comfy-workflows/`](comfy-workflows/) (Ideogram 4, Ideo
 
 ### Ideogram 4.6
 
-The Ideogram 4.6 samples need the [ComfyUI-Ideogram46](https://github.com/Silmas-Labs/ComfyUI-Ideogram46) node pack, its converted model files (`ideogram46_bf16.safetensors`, `ideogram46_vae.safetensors`) and the stock Ideogram 4 text encoder (`qwen3vl_8b_fp8_scaled.safetensors`).
+The Ideogram 4.6 samples use ComfyUI's built-in nodes and need **ComfyUI v0.48.0** or newer, with the model `ideogram_4.6_bf16.safetensors`, the Ideogram 4 text encoder `qwen3vl_8b_fp8_scaled.safetensors` and the Flux.2 VAE `flux2-vae.safetensors`. No custom nodes are needed.
 
 | Workflow | What it does |
 |---|---|
 | `Ideogram46-Sample` | Text to image, aspect ratio and up to 16 MP. On an RTX 4090: 4 MP about 45 s, 8 MP about 2.5 min, 16 MP about 9 min. |
-| `Ideogram46-Img2Img-Sample` | Redraws one input image at about 4 MP; the **Strength** slider sets how much changes. The prompt describes the image you want, not a change. |
+| `Ideogram46-Img2Img-Sample` | Redraws one input image at about 4 MP; the **Strength** slider sets how much changes. The prompt describes the image you want, not a change. The effect is weak on 4.6, so a restyle works better as an edit. |
 | `Ideogram46-Edit-Sample` | Edits one image. The result has the size of the input. |
-| `Ideogram46-Edit-Multi-Sample` | Edits image 1 using up to four more reference images (*put the jacket from image 2 on the person in image 1*). |
+| `Ideogram46-Edit-Multi-Sample` | Edits image 1 using up to four more reference images (*put the jacket from image 2 on the person in image 1*). Images 2 to 5 are scaled to 1 MP each. |
 | `Ideogram46-Edit-Upscale-Sample` | Upscales a small image with `4x-UltraSharp.pth` first, then edits it at about 4 MP. |
 
 Ideogram 4.6 takes edit prompts literally: *Remove the bicycle* can leave its basket behind, and an unquoted sign text gets its full stop painted. The **Edit helper** in the Input Image card (edit workflows only) sends the input images and your short request to a vision model (Ollama or OpenRouter), with Ideogram's own image-to-image system prompt. It writes back an instruction caption that lists what changes and what stays, and quotes text exactly. Read and correct it before Generate; **Restore request** brings your words back. On Ollama, `qwen3.8` and `gemma3:27b` work well; `qwen3-vl:32b` always thinks and runs into the timeout.
 
-The app keeps the reference images within the node's 20480-token budget: image 1 stays as it is, and images 2 and on are scaled down if needed.
 
 ## Prompt tools
 

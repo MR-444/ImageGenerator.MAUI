@@ -1,226 +1,163 @@
 {
   "1": {
+    "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "ideogram46_bf16.safetensors",
+      "unet_name": "ideogram_4.6_bf16.safetensors",
       "weight_dtype": "default"
     },
-    "class_type": "UNETLoader",
     "_meta": {
-      "title": "Ideogram 4.6 model",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
+      "title": "Ideogram 4.6 model"
     }
   },
   "2": {
+    "class_type": "CLIPLoader",
     "inputs": {
       "clip_name": "qwen3vl_8b_fp8_scaled.safetensors",
       "type": "ideogram4",
       "device": "default"
     },
-    "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Qwen3-VL-8B (stock)",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
+      "title": "Qwen3-VL-8B"
     }
   },
   "3": {
-    "inputs": {
-      "vae_name": "ideogram46_vae.safetensors"
-    },
     "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
     "_meta": {
-      "title": "Ideogram 4.6 VAE",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
+      "title": "Flux.2 VAE (core applies the 4.6 normalization)"
     }
   },
-  "4": {
+  "7": {
+    "class_type": "RandomNoise",
     "inputs": {
-      "prompt": "",
-      "width": [
-        "13",
-        0
-      ],
-      "height": [
-        "13",
-        1
-      ],
-      "size_from": "first reference",
-      "batch_size": 1,
+      "noise_seed": 0
+    }
+  },
+  "8": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "12": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
       "clip": [
         "2",
         0
       ],
-      "vae": [
-        "3",
-        0
-      ],
-      "conditioning": [
-        "12",
-        0
-      ]
+      "text": "{\"high_level_description\":\"A photograph of a red-haired woman leaning against a painted green wall, her upper body filling roughly two-thirds of the frame height, positioned in the right third with significant leadroom toward her gaze direction to the left.\",\"style_description\":{\"medium\":\"photograph\",\"photo\":\"Eye-level shot with even approachable viewpoint, sharp focus planes across both eyes and the hair nearest the lens, fast shutter speed freezing every individual strand, natural framing with rule-of-thirds placement\",\"color_palette\":[\"#3D7A5C\",\"#C4613A\",\"#E8C4A8\",\"#FFFFFF\",\"#8B4025\"]},\"compositional_deconstruction\":{\"background\":\"Flat green-painted interior wall covering the entire background plane with subtle roller texture visible in the paint surface. A narrow white baseboard runs horizontally along the bottom edge providing scale reference. Late afternoon window light enters from the left side, creating a soft shadow of the woman's profile cast onto the green wall surface to her right. The wall renders with faint granular texture in the shadow areas beneath her arm.\",\"elements\":[{\"type\":\"obj\",\"desc\":\"A woman with warm auburn red hair of medium length falling past her shoulders, individual strands catching directional light with specular highlights. Her head tilts toward the right side of the frame, torso angled slightly away from the wall on her left side, one shoulder dropped lower than the other. Her gaze drifts off to the left past the camera with a relaxed expression. Fair skin with muted neutral undertones, visible neck and collarbone area, wearing a dark crew-neck top. Her weight presses against the wall with her left shoulder blade area.\",\"color_palette\":[\"#C4613A\",\"#E8C4A8\",\"#2A2A2A\"]}]}}"
     },
-    "class_type": "Ideogram46Conditioning",
     "_meta": {
-      "title": "Ideogram 4.6 Conditioning",
-      "cnr_id": "comfyui-ideogram46",
-      "ver": "unknown"
+      "title": "Prompt (plain text or JSON caption, filled by the app)"
+    }
+  },
+  "20": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 16.0,
+      "multiple": 16
+    },
+    "_meta": {
+      "title": "Output size (set by the app)"
     }
   },
   "5": {
+    "class_type": "EmptyFlux2LatentImage",
     "inputs": {
-      "steps": 12,
       "width": [
-        "4",
-        2
+        "20",
+        0
       ],
       "height": [
-        "4",
-        3
+        "20",
+        1
       ],
-      "mu": 1.25,
-      "std": 2.25,
-      "alpha": 0.25,
-      "full_denoise_last_step": false,
-      "denoise": 1
-    },
-    "class_type": "Ideogram46Scheduler",
-    "_meta": {
-      "title": "Ideogram 4.6 Scheduler",
-      "cnr_id": "comfyui-ideogram46",
-      "ver": "unknown"
+      "batch_size": 1
     }
   },
   "6": {
+    "class_type": "Ideogram4Scheduler",
     "inputs": {
-      "noise_seed": 0
+      "steps": 12,
+      "width": [
+        "20",
+        0
+      ],
+      "height": [
+        "20",
+        1
+      ],
+      "mu": 1.25,
+      "std": 2.25,
+      "alpha": 0.25
     },
-    "class_type": "RandomNoise",
     "_meta": {
-      "title": "RandomNoise",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
+      "title": "Ideogram 4.6 schedule (12 / 1.25 / 2.25 / 0.25)"
     }
   },
-  "7": {
-    "inputs": {
-      "sampler_name": "euler"
-    },
-    "class_type": "KSamplerSelect",
-    "_meta": {
-      "title": "KSamplerSelect",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
-    }
-  },
-  "8": {
+  "9": {
+    "class_type": "BasicGuider",
     "inputs": {
       "model": [
         "1",
         0
       ],
       "conditioning": [
-        "4",
+        "12",
         0
       ]
-    },
-    "class_type": "BasicGuider",
-    "_meta": {
-      "title": "Basic Guider",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
-    }
-  },
-  "9": {
-    "inputs": {
-      "noise": [
-        "6",
-        0
-      ],
-      "guider": [
-        "8",
-        0
-      ],
-      "sampler": [
-        "7",
-        0
-      ],
-      "sigmas": [
-        "5",
-        0
-      ],
-      "latent_image": [
-        "4",
-        1
-      ]
-    },
-    "class_type": "SamplerCustomAdvanced",
-    "_meta": {
-      "title": "SamplerCustomAdvanced",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
     }
   },
   "10": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "7",
+        0
+      ],
+      "guider": [
+        "9",
+        0
+      ],
+      "sampler": [
+        "8",
+        0
+      ],
+      "sigmas": [
+        "6",
+        0
+      ],
+      "latent_image": [
+        "5",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
     "inputs": {
       "samples": [
-        "9",
+        "10",
         0
       ],
       "vae": [
         "3",
         0
       ]
-    },
-    "class_type": "VAEDecode",
-    "_meta": {
-      "title": "VAE Decode",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
-    }
-  },
-  "11": {
-    "inputs": {
-      "filename_prefix": "ideogram46/t2i",
-      "images": [
-        "10",
-        0
-      ]
-    },
-    "class_type": "SaveImage",
-    "_meta": {
-      "title": "Save Image",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
-    }
-  },
-  "12": {
-    "inputs": {
-      "text": "{\"high_level_description\":\"A photograph of a red-haired woman leaning against a painted green wall, her upper body filling roughly two-thirds of the frame height, positioned in the right third with significant leadroom toward her gaze direction to the left.\",\"style_description\":{\"medium\":\"photograph\",\"photo\":\"Eye-level shot with even approachable viewpoint, sharp focus planes across both eyes and the hair nearest the lens, fast shutter speed freezing every individual strand, natural framing with rule-of-thirds placement\",\"color_palette\":[\"#3D7A5C\",\"#C4613A\",\"#E8C4A8\",\"#FFFFFF\",\"#8B4025\"]},\"compositional_deconstruction\":{\"background\":\"Flat green-painted interior wall covering the entire background plane with subtle roller texture visible in the paint surface. A narrow white baseboard runs horizontally along the bottom edge providing scale reference. Late afternoon window light enters from the left side, creating a soft shadow of the woman's profile cast onto the green wall surface to her right. The wall renders with faint granular texture in the shadow areas beneath her arm.\",\"elements\":[{\"type\":\"obj\",\"desc\":\"A woman with warm auburn red hair of medium length falling past her shoulders, individual strands catching directional light with specular highlights. Her head tilts toward the right side of the frame, torso angled slightly away from the wall on her left side, one shoulder dropped lower than the other. Her gaze drifts off to the left past the camera with a relaxed expression. Fair skin with muted neutral undertones, visible neck and collarbone area, wearing a dark crew-neck top. Her weight presses against the wall with her left shoulder blade area.\",\"color_palette\":[\"#C4613A\",\"#E8C4A8\",\"#2A2A2A\"]}]}}",
-      "clip": [
-        "2",
-        0
-      ]
-    },
-    "class_type": "CLIPTextEncode",
-    "_meta": {
-      "title": "Prompt (plain text or JSON caption)",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
     }
   },
   "13": {
+    "class_type": "SaveImage",
     "inputs": {
-      "aspect_ratio": "1:1 (Square)",
-      "megapixels": 16,
-      "multiple": 16
-    },
-    "class_type": "ResolutionSelector",
-    "_meta": {
-      "title": "Output size (aspect ratio, megapixels)",
-      "cnr_id": "comfy-core",
-      "ver": "0.47.0"
+      "images": [
+        "11",
+        0
+      ],
+      "filename_prefix": "%date:yyyy-MM%/Ideogram46_%date:hhmmss%"
     }
   }
 }
