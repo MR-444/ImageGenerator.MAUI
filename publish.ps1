@@ -57,7 +57,7 @@ if (-not $SkipClean) {
 # Microsoft.WindowsAppSDK.SingleFile.targets sets IncludeAllContentForSelfExtract=true and
 # fails the build without it (DLL SxS redirection), and the SDK then derives
 # IncludeNativeLibrariesForSelfExtract=true from it. As a result the exe extracts its full
-# content (~440 MB) to %TEMP%\.net\Emberforge\<hash> on the first start of each version.
+# content (~390 MB) to %TEMP%\.net\Emberforge\<hash> on the first start of each version.
 Write-Host 'Publishing self-contained single-file exe...' -ForegroundColor Cyan
 dotnet publish $project `
     -c Release `

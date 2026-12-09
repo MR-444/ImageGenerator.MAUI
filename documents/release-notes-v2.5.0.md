@@ -1,9 +1,9 @@
 ## New
 
 - **Ideogram 4.6 edits: Edit helper.** In a ComfyUI edit workflow, type a short request such as *remove the bicycle* and click **Expand edit request**. A vision model looks at the input image(s) and rewrites the request as an Ideogram instruction caption. The caption lists what changes and what stays the same, and quotes text exactly. The caption replaces the request in the prompt box, so you can read and correct it before you click Generate. **Restore request** puts your original words back, and expanding again always starts from them. The helper uses Ideogram's own image-to-image system prompt (Apache-2.0, see `THIRD_PARTY_NOTICES.md`) and has its own vision-model row (Local/Ollama or OpenRouter). It appears only for edit workflows, not for img2img or upscaling
-- **Ideogram 4.6 sample workflows** in `comfy-workflows/`: text-to-image (up to 16 MP), img2img, edit, multi-image edit, and upscale-then-edit for small images. They need the ComfyUI-Ideogram46 node pack; see the README's *Ideogram 4.6* section
-- **Several input images per ComfyUI workflow.** A workflow takes one input image per `LoadImage` node, and the Input Image card offers that many. Image *k* goes to the `LoadImage` wired into an input named `image_k`, so image 1 is always the image being edited. Empty slots are removed from the graph, so a workflow built for five references also runs with one (the consuming inputs must be optional). A bad image is named ("Input image 2 cannot be sent: ...")
-- **Ideogram 4.6 reference budget.** The 4.6 conditioning node refuses more than 20480 reference tokens, and it only says so after the upload. The app now checks the budget before uploading. Image 1 stays untouched, and images 2 and on are scaled down together until they fit
+- **Ideogram 4.6 sample workflows** in `comfy-workflows/`: text-to-image (up to 16 MP), img2img, edit, multi-image edit, and upscale-then-edit for small images. They use ComfyUI's built-in nodes and need ComfyUI v0.48.0 or newer, which supports Ideogram 4.6 natively; no custom nodes. See the README's *Ideogram 4.6* section for the model files
+- **Several input images per ComfyUI workflow.** A workflow takes one input image per `LoadImage` node, and the Input Image card offers that many. Image *k* goes to the `LoadImage` wired into an input named `image_k`, so image 1 is always the image being edited. Empty slots are removed from the graph, so a workflow built for five references also runs with one. A slot also takes the nodes whose title carries the same `[slot k]` marker as its `LoadImage`, such as the scale and encode nodes of a reference chain. A bad image is named ("Input image 2 cannot be sent: ...")
+- **Ideogram 4.6 reference budget** for workflows on the ComfyUI-Ideogram46 node pack (ComfyUI before v0.48.0). Its conditioning node refuses more than 20480 reference tokens, and it only says so after the upload. The app now checks the budget before uploading. Image 1 stays untouched, and images 2 and on are scaled down together until they fit. The core-node samples scale their references themselves
 - **Strength slider for img2img.** Shown where an input image is VAE-encoded into the starting latent and exactly one node has a literal `denoise`. It starts at the workflow's own value; about 0.5 keeps the layout and colours, 0.8 keeps little more than the framing. The value is written to the image metadata as `Denoise:`
 - **Megapixels above 4 MP** for workflows exported with a higher `ResolutionSelector` value: 6, 8, 12 and 16 MP, up to the workflow's own value. Higher values are marked *slow* or *very slow*
 - **GPT image options are remembered per model**: quality, background, moderation, input fidelity and complexity were reset to the app's defaults on every launch
@@ -28,6 +28,7 @@
 ## Maintenance
 
 - Packages updated: Refit 17.1.0, SixLabors.ImageSharp 4.1.4, Microsoft.Extensions.Http.Resilience 11.0.1, xunit.runner.visualstudio 4.0.2
+- Built with .NET 11.0.1: the exe is about 10 MB smaller
 - `GeneratorViewModel` split into coordinators (job queue, API keys, model pickers, navigation): 1,587 → about 700 lines
 - Code comments rewritten to say what the code does and why
 - README: new screenshots and an Ideogram 4.6 section; the `prompt-builder\README.txt` the app writes now lists `edit-instruction-caption.md`
@@ -40,4 +41,4 @@
 
 - **Vision models for the Edit helper:** the request is long (about 6k tokens). On Ollama, `qwen3.8` (~30 s) and `gemma3:27b` (~40 s) work well. `qwen3-vl:32b` always thinks, even when told not to, and runs into the 5-minute timeout
 - **Edits keep the size of image 1.** A small or soft image 1 gives a small or soft result: upscale it first (for example with an upscale-then-edit workflow). Img2img is likewise only as sharp as its input
-- **First start of a new version is slower**: the single-file exe unpacks its runtime (about 440 MB) to `%TEMP%\.net\Emberforge\` once per version. Folders left by older versions can be deleted while Emberforge is closed
+- **First start of a new version is slower**: the single-file exe unpacks its runtime (about 390 MB) to `%TEMP%\.net\Emberforge\` once per version. Folders left by older versions can be deleted while Emberforge is closed
