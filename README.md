@@ -88,7 +88,13 @@ The Ideogram 4.6 samples use ComfyUI's built-in nodes and need **ComfyUI v0.48.0
 | `Ideogram46-Img2Img-Sample` | Redraws one input image at about 4 MP; the **Strength** slider sets how much changes. The prompt describes the image you want, not a change. The effect is weak on 4.6, so a restyle works better as an edit. |
 | `Ideogram46-Edit-Sample` | Edits one image. The result has the size of the input. |
 | `Ideogram46-Edit-Multi-Sample` | Edits image 1 using up to four more reference images (*put the jacket from image 2 on the person in image 1*). Images 2 to 5 are scaled to 1 MP each. |
+| `Ideogram46-RefToImage-Sample` | Builds a new image from up to five reference images (*the people from images 1 to 3 in the forest from image 4*). You set the size with the aspect-ratio and megapixel pickers; every reference, image 1 included, is scaled to 1 MP, and nothing is copied back from image 1. Name each reference as *image k* in the caption: a plain sentence such as *combine all images* uses only some of them. |
 | `Ideogram46-Edit-Upscale-Sample` | Upscales a small image with `4x-UltraSharp.pth` first, then edits it at about 4 MP. |
+
+**Multi-edit or ref-to-image?** Ask whether image 1 should still be the same photo afterwards: same framing, same size, and the pixels you did not ask to change left as they are.
+
+- **Yes: `Ideogram46-Edit-Multi-Sample`.** Image 1 is the scene and the other images supply parts for it: *posters on the wall in image 1 showing images 2 to 5*, *the jacket from image 2 on the person in image 1*, *the logo from image 2 on the mug in image 1*. Snapback copies everything the edit did not change back from image 1.
+- **No: `Ideogram46-RefToImage-Sample`.** The result is a new picture: *the people from images 1 to 5 together in the forest from image 4*, *the product from image 1 on a kitchen counter*, or anything in a different aspect ratio. No image has to survive, so you pick the size.
 
 Ideogram 4.6 takes edit prompts literally: *Remove the bicycle* can leave its basket behind, and an unquoted sign text gets its full stop painted. The **Edit helper** in the Input Image card (edit workflows only) sends the input images and your short request to a vision model (Ollama or OpenRouter), with Ideogram's own image-to-image system prompt. It writes back an instruction caption that lists what changes and what stays, and quotes text exactly. Read and correct it before Generate; **Restore request** brings your words back. On Ollama, `qwen3.8` and `gemma3:27b` work well; `qwen3-vl:32b` always thinks and runs into the timeout.
 

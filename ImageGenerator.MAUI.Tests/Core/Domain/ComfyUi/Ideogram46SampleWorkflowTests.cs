@@ -8,7 +8,8 @@ namespace ImageGenerator.MAUI.Tests.Core.Domain.ComfyUi;
 /// <summary>
 /// Pins the Ideogram 4.6 sample workflows shipped in comfy-workflows/ (ComfyUI core nodes) to the
 /// features each one is meant to switch on: the pickers for text-to-image, the Strength slider for
-/// img2img, and the Edit helper (reference images) for the edit workflows, never for img2img.
+/// img2img, and the Edit helper (reference images) for the edit and ref-to-image workflows, never
+/// for img2img.
 /// </summary>
 public class Ideogram46SampleWorkflowTests
 {
@@ -31,6 +32,7 @@ public class Ideogram46SampleWorkflowTests
     [InlineData("Ideogram46-Edit-Multi-Sample", "4")]
     [InlineData("Ideogram46-Edit-Upscale-Sample", "4")]
     [InlineData("Ideogram46-Img2Img-Sample", "4")]
+    [InlineData("Ideogram46-RefToImage-Sample", "4")]
     public void PlainPrompt_GoesIntoThePromptEncode(string name, string promptNode)
     {
         var result = Patch(name, Request(name, "plain prompt"));
@@ -78,6 +80,7 @@ public class Ideogram46SampleWorkflowTests
     [InlineData("Ideogram46-Edit-Sample", 1)]
     [InlineData("Ideogram46-Edit-Multi-Sample", 5)]
     [InlineData("Ideogram46-Edit-Upscale-Sample", 1)]
+    [InlineData("Ideogram46-RefToImage-Sample", 5)]
     public void Edits_GetTheEditHelper_NotStrength(string name, int images)
     {
         var json = Sample(name);
@@ -115,5 +118,35 @@ public class Ideogram46SampleWorkflowTests
                 $"ReferenceLatent {id} passes the conditioning through");
         }
         graph["9"]!["inputs"]!["conditioning"]!.AsArray()[0]!.GetValue<string>().Should().Be("73");
+    }
+
+    [Fact]
+    public void RefToImage_TakesItsSizeFromThePickers_NotFromImage1()
+    {
+        const string name = "Ideogram46-RefToImage-Sample";
+        var json = Sample(name);
+        ComfyUiWorkflowPatcher.FindResolutionSlot(json).Should().Be(new ComfyUiResolutionSlot(4.0));
+
+        var result = ComfyUiWorkflowPatcher.Patch(
+            json, new ComfyUiRequest("comfyui/" + name, "p", false, 123, "16:9 (Widescreen)", 2.0),
+            FixedNow, inputImageNames: ["upload_1.png", "upload_2.png"]);
+
+        var graph = JsonNode.Parse(result.GraphJson)!.AsObject();
+        graph["20"]!["inputs"]!["aspect_ratio"]!.GetValue<string>().Should().Be("16:9 (Widescreen)");
+        graph["20"]!["inputs"]!["megapixels"]!.GetValue<double>().Should().Be(2.0);
+        foreach (var id in new[] { "5", "6" })
+        {
+            graph[id]!["inputs"]!["width"]!.AsArray()[0]!.GetValue<string>().Should().Be("20");
+        }
+        foreach (var id in new[] { "17", "41" })
+        {
+            graph[id]!["inputs"]!["megapixels"]!.GetValue<double>().Should().Be(1.0,
+                "every reference, image 1 included, stays at 1 MP whatever the output size");
+        }
+        graph["40"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("upload_2.png");
+        graph.Select(kv => kv.Key).Should().NotContain(["50", "60", "70"]);
+        graph.Select(kv => kv.Value!["class_type"]!.GetValue<string>()).Should().NotContain(
+            ["Ideogram46Snapback", "GetImageSize"], "no reference is the image being edited");
+        graph["13"]!["inputs"]!["images"]!.AsArray()[0]!.GetValue<string>().Should().Be("11");
     }
 }
