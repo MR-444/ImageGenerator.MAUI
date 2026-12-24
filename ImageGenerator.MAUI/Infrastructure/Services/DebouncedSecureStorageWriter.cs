@@ -97,15 +97,16 @@ internal sealed class DebouncedSecureStorageWriter
 
     /// <summary>
     /// Drops a pending value and removes the stored one. A write that is already running cannot be
-    /// stopped and would bring the value back, so the removal is repeated after it.
+    /// stopped and would bring the value back, so the removal is repeated after it. The result is that
+    /// of the last removal: false when the store refused and still holds the value.
     /// </summary>
-    public void Remove(Action remove)
+    public Task<bool> RemoveAsync(Action remove)
     {
         Schedule(string.Empty);
         lock (_lock)
         {
             if (!_queue.IsCompleted) _ = RunAsync(Task.CompletedTask, "Remove", RemoveNow);
-            _ = Enqueue("Remove", RemoveNow);
+            return Enqueue("Remove", RemoveNow);
         }
 
         Task RemoveNow()
@@ -123,7 +124,7 @@ internal sealed class DebouncedSecureStorageWriter
         return run;
     }
 
-    /// <summary>False when the store refused; that is logged, since the user cannot act on it.</summary>
+    /// <summary>False when the store refused, which is also logged.</summary>
     private async Task<bool> RunAsync(Task previous, string operation, Func<Task> action)
     {
         if (!previous.IsCompleted)

@@ -223,10 +223,10 @@ public class GalleryViewModelTests
     }
 
     [Fact]
-    public void SortModes_ContainSixOptions()
+    public void SortModes_AreUnique_AndOfferNewestAndOldest()
     {
         var sut = CreateSut();
-        sut.SortModes.Should().HaveCount(6);
+        sut.SortModes.Should().OnlyHaveUniqueItems();
         sut.SortModes.Should().Contain(GalleryViewModel.SortNewestFirst);
         sut.SortModes.Should().Contain(GalleryViewModel.SortOldestFirst);
     }

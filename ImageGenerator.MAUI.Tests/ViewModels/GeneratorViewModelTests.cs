@@ -896,6 +896,7 @@ public partial class GeneratorViewModelTests
     {
         // Default selected provider is "replicate" — set both tokens, forget Replicate,
         // and assert the Pollinations slot is untouched.
+        _mockTokenStore.Setup(x => x.ForgetAsync()).ReturnsAsync(true);
         _viewModel.Tokens.Providers.Single(p => p.Key == "replicate").Value = "some-token";
         _viewModel.Tokens.Providers.Single(p => p.Key == "pollinations").Value = "poll-token";
 
@@ -903,8 +904,8 @@ public partial class GeneratorViewModelTests
 
         _viewModel.Parameters.ApiToken.Should().BeEmpty();
         _viewModel.Parameters.PollinationsApiToken.Should().Be("poll-token");
-        _mockTokenStore.Verify(x => x.Forget(), Times.Once);
-        _mockPollinationsTokenStore.Verify(x => x.Forget(), Times.Never);
+        _mockTokenStore.Verify(x => x.ForgetAsync(), Times.Once);
+        _mockPollinationsTokenStore.Verify(x => x.ForgetAsync(), Times.Never);
     }
 
     [Fact]

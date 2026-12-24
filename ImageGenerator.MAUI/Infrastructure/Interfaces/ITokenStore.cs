@@ -12,7 +12,8 @@ public interface ITokenStore
     /// <summary>Schedules a debounced write — repeated calls within the debounce window collapse into one.</summary>
     void Persist(string value);
 
-    void Forget();
+    /// <summary>Deletes the stored token. False when secure storage refused, so the token is still there.</summary>
+    Task<bool> ForgetAsync();
 
     /// <summary>Writes any still-pending debounced value immediately. Call on app shutdown.</summary>
     void FlushPendingWrites();

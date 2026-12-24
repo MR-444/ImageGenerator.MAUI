@@ -60,7 +60,7 @@ public class ApiTokenStoreTests
         _sut.Persist("r8_secret");
         await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        _sut.Forget();
+        _ = _sut.ForgetAsync();
         hold.SetResult();
         await Task.Delay(300);
 
@@ -75,7 +75,7 @@ public class ApiTokenStoreTests
         _sut.Persist("r8_old");
         await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        _sut.Forget();
+        _ = _sut.ForgetAsync();
         _storage.HoldSet = null;
         _sut.Persist("r8_new");
         hold.SetResult();
@@ -95,7 +95,7 @@ public class ApiTokenStoreTests
         _sut.Persist("r8_new");
         await Task.Delay(PersistWaitMs);
 
-        _sut.Forget();
+        _ = _sut.ForgetAsync();
         hold.SetResult();
         await Task.Delay(300);
 
@@ -109,7 +109,7 @@ public class ApiTokenStoreTests
         _storage.HoldSet = hold.Task;
         _sut.Persist("r8_secret");
         await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        _sut.Forget();
+        _ = _sut.ForgetAsync();
 
         var flush = Task.Run(_sut.FlushPendingWrites);
         await Task.Delay(100);
@@ -127,7 +127,7 @@ public class ApiTokenStoreTests
         _storage.HoldSet = hold.Task;
         _sut.Persist("r8_old");
         await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        _sut.Forget();
+        _ = _sut.ForgetAsync();
         _storage.HoldSet = null;
         _sut.Persist("r8_new");
 
@@ -155,23 +155,21 @@ public class ApiTokenStoreTests
     }
 
     [Fact]
-    public void Forget_RemovesStoredValue()
+    public async Task Forget_RemovesStoredValue()
     {
         _storage.Seed(TokenKey, "r8_abcd1234");
 
-        _sut.Forget();
+        (await _sut.ForgetAsync()).Should().BeTrue();
 
         _storage.Peek(TokenKey).Should().BeNull();
     }
 
     [Fact]
-    public void Forget_RemoveThrows_SwallowedSilently()
+    public async Task Forget_RemoveThrows_ReportsTheFailure()
     {
         _storage.ThrowOnRemove = new InvalidOperationException("dpapi failure");
 
-        var act = () => _sut.Forget();
-
-        act.Should().NotThrow();
+        (await _sut.ForgetAsync()).Should().BeFalse();
     }
 
     [Fact]

@@ -177,17 +177,27 @@ public partial class GeneratorViewModelTests
         _viewModel.IsValid.Should().BeTrue();
     }
 
-    [Theory]
     // The lockout must not reach the two providers whose completeness is not a guess: Pollinations
-    // speaks one uniform API for every id and works without a token, and a ComfyUI entry is the user's
-    // own workflow. Locking either out would refuse work the app does every day.
-    [InlineData(ModelConstants.Pollinations.PrefixSlash + "flux")]
-    [InlineData(ModelConstants.ComfyUi.PrefixSlash + "sdXL-workflow.json")]
-    public void UniformProviders_KeepBeingGeneratableWithoutAToken(string modelId)
+    // speaks one uniform API for every id, and a ComfyUI entry is the user's own workflow.
+    [Fact]
+    public void ComfyUiModel_IsGeneratableWithoutAToken()
     {
-        _viewModel.Parameters.Model = modelId;
+        _viewModel.Parameters.Model = ModelConstants.ComfyUi.PrefixSlash + "sdXL-workflow.json";
         _viewModel.Parameters.ApiToken = "";
         _viewModel.Parameters.Prompt = "a cat on a sofa";
+
+        _viewModel.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void PollinationsModel_IsGeneratableOnceItsOwnTokenIsSet()
+    {
+        _viewModel.Parameters.Model = ModelConstants.Pollinations.PrefixSlash + "some-new-model";
+        _viewModel.Parameters.ApiToken = "replicate-token";
+        _viewModel.Parameters.Prompt = "a cat on a sofa";
+        _viewModel.IsValid.Should().BeFalse("Pollinations refuses requests without a key");
+
+        _viewModel.Parameters.PollinationsApiToken = "sk_x";
 
         _viewModel.IsValid.Should().BeTrue();
     }

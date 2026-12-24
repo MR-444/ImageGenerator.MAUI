@@ -58,14 +58,16 @@ public sealed class PollinationsImageGenerationService : IImageGenerationService
                 };
             }
 
-            // Pollinations documents seed as `min: -1, max: 2147483647` (positive int32) and
-            // rejects anything outside that with HTTP 400. The app's global SeedMaxValue is
-            // uint32 max because Replicate Flux accepts the wider range, so we clamp at the
-            // wire boundary rather than constraining the entity. Idempotent for seeds already
-            // in range; -1 (Pollinations' "random" sentinel) is left alone.
+            // Pollinations documents seed as `min: -1, max: 2147483647` and answers HTTP 400 above that.
+            // Refused rather than changed: the saved file states the seed from the parameters, so
+            // sending another one would record a seed that does not reproduce the image.
             if (request.Seed > int.MaxValue)
             {
-                request = request with { Seed = request.Seed & int.MaxValue };
+                return new GeneratedImage
+                {
+                    Message = $"Pollinations accepts seeds up to {int.MaxValue}; {request.Seed} is too large. Enter a smaller seed or turn on random seeds.",
+                    ImageData = null
+                };
             }
 
             var url = BuildUrl(request);

@@ -98,6 +98,10 @@
                             HorizontalOptions="Start"
                             SemanticProperties.Description="Clear the selected provider's saved token from secure storage"
                             AutomationId="ForgetTokenButton" />
+                    <Label Text="{Binding Tokens.ForgetError}"
+                           Style="{StaticResource FieldErrorText}"
+                           IsVisible="{Binding Tokens.ForgetError, Converter={StaticResource NonEmptyStringToBool}}"
+                           AutomationId="ForgetTokenErrorLabel" />
                 </VerticalStackLayout>
             </Border>
 

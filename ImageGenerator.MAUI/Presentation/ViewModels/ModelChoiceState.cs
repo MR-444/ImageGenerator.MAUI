@@ -214,20 +214,21 @@ public sealed partial class ModelChoiceState : ObservableObject
     /// Re-reads the source's list into <see cref="Models"/>, keeping a pick the source no longer lists.
     ///
     /// <para>
-    /// Two deliberate refusals. An empty list is not an instruction to clear the pick: a server with
-    /// nothing installed looks exactly like a misconfigured URL, and clearing on that evidence turns a
-    /// connectivity problem into a lost choice. And a pick missing from a non-empty list is kept as an
-    /// entry rather than dropped, because silently selecting something else shows the user a model they
-    /// never chose.
+    /// The list alone never clears the pick. An empty one looks exactly like a misconfigured URL, and one
+    /// without the pick may only be filtered (OpenRouter's free-only switch). The saved pick decides: the
+    /// coordinator's Ollama refresh erases it when the server answered and no longer has the model, and
+    /// then the row clears as well, so it does not show or call a model that is gone.
     /// </para>
     /// </summary>
-    /// <remarks>
-    /// Not reconciling a vanished pick against the store is deliberate for now: the coordinator's Ollama
-    /// refresh drops every role's stale local tag from the store, being the only place that sees every
-    /// role at once. That method owns clearing a local pick; this class never fights it.
-    /// </remarks>
     private void RebuildModels()
     {
+        if (!string.IsNullOrWhiteSpace(SelectedModel)
+            && string.IsNullOrWhiteSpace(_store.LoadLlmModel(_role, SelectedProvider)))
+        {
+            _suppressModelPersist = true;
+            try { SelectedModel = null; }
+            finally { _suppressModelPersist = false; }
+        }
         var keep = SelectedModel;
 
         // One notification, not one per entry: a picker redraws on each change it is told about.

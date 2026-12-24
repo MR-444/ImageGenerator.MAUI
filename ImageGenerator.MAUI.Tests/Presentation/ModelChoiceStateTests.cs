@@ -300,7 +300,7 @@ public class ModelChoiceStateTests
     }
 
     [Fact]
-    public void AListRefreshKeepsAPickTheProviderHasDropped()
+    public void AListWithoutThePickKeepsIt_WhileItIsStillSaved()
     {
         var sut = Build(defaultProvider: ModelProvider.Local);
         sut.SelectedModel = "mistral:latest";
@@ -310,6 +310,20 @@ public class ModelChoiceStateTests
         sut.SelectedModel.Should().Be("mistral:latest");
         sut.Models.Should().Contain("mistral:latest",
             "silently selecting something else shows the user a model they never chose");
+    }
+
+    [Fact]
+    public void AListChangeClearsThePick_OnceTheSavedPickIsErased()
+    {
+        var sut = Build(defaultProvider: ModelProvider.Local);
+        sut.SelectedModel = "mistral:latest";
+        _models[(Role, ModelProvider.Local)] = string.Empty;
+
+        _local.SetModels("llama3:8b", "qwen2.5:7b");
+
+        sut.SelectedModel.Should().BeNull();
+        sut.Target.HasModel.Should().BeFalse("a run must not call a model that is gone");
+        sut.Models.Should().Equal("llama3:8b", "qwen2.5:7b");
     }
 
     [Fact]

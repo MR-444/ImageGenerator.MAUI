@@ -13,11 +13,11 @@ public class GenerationReadinessTests
         new() { Model = model, ApiToken = apiToken, Prompt = prompt };
 
     [Theory]
-    [InlineData(ModelConstants.Pollinations.Flux, true)]
+    [InlineData(ModelConstants.Pollinations.Flux, false)]
     [InlineData(ComfyUiModel, true)]
     [InlineData(ModelConstants.Flux.Pro11, false)]
     [InlineData(null, false)]
-    public void IsTokenless_OnlyForPollinationsAndComfyUi(string? model, bool expected) =>
+    public void IsTokenless_OnlyForComfyUi(string? model, bool expected) =>
         GenerationReadiness.IsTokenless(model).Should().Be(expected);
 
     [Fact]
@@ -25,13 +25,21 @@ public class GenerationReadinessTests
         GenerationReadiness.MissingFields(Params(ModelConstants.Flux.Pro11, apiToken: " ", prompt: ""))
             .Should().Equal("API Token", "Prompt");
 
-    [Theory]
-    [InlineData(ModelConstants.Pollinations.Flux)]
-    [InlineData(ComfyUiModel)]
-    public void MissingFields_TokenlessModel_NeedsOnlyThePrompt(string model)
+    [Fact]
+    public void MissingFields_TokenlessModel_NeedsOnlyThePrompt()
     {
-        GenerationReadiness.MissingFields(Params(model)).Should().BeEmpty();
-        GenerationReadiness.MissingFields(Params(model, prompt: "  ")).Should().Equal("Prompt");
+        GenerationReadiness.MissingFields(Params(ComfyUiModel)).Should().BeEmpty();
+        GenerationReadiness.MissingFields(Params(ComfyUiModel, prompt: "  ")).Should().Equal("Prompt");
+    }
+
+    [Fact]
+    public void MissingFields_Pollinations_NeedsItsOwnToken()
+    {
+        var parameters = Params(ModelConstants.Pollinations.Flux, apiToken: "r8_x");
+        GenerationReadiness.MissingFields(parameters).Should().Equal("Pollinations API Token");
+
+        parameters.PollinationsApiToken = "sk_x";
+        GenerationReadiness.MissingFields(parameters).Should().BeEmpty();
     }
 
     [Fact]

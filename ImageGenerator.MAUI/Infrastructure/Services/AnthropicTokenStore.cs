@@ -36,7 +36,7 @@ public sealed class AnthropicTokenStore : IAnthropicTokenStore
 
     public void Persist(string value) => _writer.Schedule(value);
 
-    public void Forget() => _writer.Remove(() => _secureStorage.Remove(TokenStorageKey));
+    public Task<bool> ForgetAsync() => _writer.RemoveAsync(() => _secureStorage.Remove(TokenStorageKey));
 
     public void FlushPendingWrites() => _writer.Flush();
 }

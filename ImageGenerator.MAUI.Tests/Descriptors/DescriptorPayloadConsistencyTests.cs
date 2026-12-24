@@ -2,7 +2,9 @@ using System.Collections;
 using System.Reflection;
 using FluentAssertions;
 using ImageGenerator.MAUI.Core.Domain.Descriptors;
+using ImageGenerator.MAUI.Core.Domain.Descriptors.ComfyUi;
 using ImageGenerator.MAUI.Core.Domain.Descriptors.Interfaces;
+using ImageGenerator.MAUI.Core.Domain.Descriptors.Pollinations;
 using ImageGenerator.MAUI.Core.Domain.Entities;
 using ImageGenerator.MAUI.Core.Domain.Enums;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
@@ -70,17 +72,18 @@ public class DescriptorPayloadConsistencyTests
     }
 
     [Fact]
-    public void TheDescriptorsUnderReview_AreStillTheOnesBeingChecked()
+    public void EveryPayloadBuilderInTheApp_IsAmongTheDescriptorsChecked()
     {
-        // This file's value is that it covers every shipped payload builder. A descriptor added
-        // without being an ICapabilityProvider, or a provider that stops being a builder, changes
-        // what the check above reads without changing its result — so state the shape here.
+        // The check above only covers what ProductionDescriptors lists, so a builder missing from that
+        // list, or one that declares no capabilities, would escape it. The fallbacks serve models
+        // nobody described and are not in the list on purpose.
         var builders = ModelDescriptorRegistry.ProductionDescriptors().OfType<IPayloadBuilder>().ToList();
+        var inTheApp = typeof(IPayloadBuilder).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: false } && typeof(IPayloadBuilder).IsAssignableFrom(t))
+            .Except([typeof(FallbackComfyUiDescriptor), typeof(FallbackPollinationsDescriptor)]);
 
         builders.Should().OnlyContain(d => d is ICapabilityProvider);
-        builders.Count.Should().Be(19,
-            "every shipped Replicate/Pollinations payload builder is meant to be checked above; if a " +
-            "descriptor was added or removed, this count is the thing that has to be looked at");
+        builders.Select(d => d.GetType()).Should().BeEquivalentTo(inTheApp);
     }
 
     /// <summary>

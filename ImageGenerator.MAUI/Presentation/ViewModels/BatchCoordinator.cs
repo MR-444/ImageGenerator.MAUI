@@ -165,7 +165,7 @@ public sealed partial class BatchCoordinator : ObservableObject
             for (var i = 0; i < prompts.Count; i++)
             {
                 if (parameters.RandomizeSeed)
-                    parameters.Seed = Random.Shared.NextInt64(0, ValidationConstants.SeedMaxValue);
+                    parameters.Seed = Random.Shared.NextInt64(0, ValidationConstants.RandomSeedMaxValue);
 
                 var snapshot = parameters.Clone();
                 snapshot.Prompt = prompts[i];

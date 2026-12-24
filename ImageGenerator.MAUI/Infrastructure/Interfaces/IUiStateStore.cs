@@ -14,8 +14,7 @@ public interface IUiStateStore
     /// Resolution is persisted per option-format FAMILY, derived from the model id: ComfyUI
     /// models use megapixel presets ("2.0 MP"), everything else shares one key
     /// (Ideogram "WxH" strings etc.). ComfyUI is additionally keyed PER WORKFLOW — models
-    /// tolerate different resolutions, so one workflow's pick must not leak into another;
-    /// reads fall back to the family-wide key until a per-workflow pick exists.
+    /// tolerate different resolutions, so one workflow's pick must not leak into another.
     /// </summary>
     string? LoadResolution(string? modelId);
     /// <summary>
@@ -121,9 +120,8 @@ public interface IUiStateStore
     /// The Ollama tag one LLM role calls on its Local tier: the prompt writer, the caption mutator,
     /// the region enricher. Three values, so picking a cheap tag to test a mutation doesn't change the
     /// prompt writer.
-    /// Null when never set and never seeded; the store seeds a role that has no value of its own from
-    /// <c>imggen.ollama_model</c> exactly once. There is no default model — callers must refuse
-    /// with "pick a model first" rather than guess one.
+    /// Null when never set. There is no default model — callers must refuse with "pick a model first"
+    /// rather than guess one.
     /// </summary>
     string? LoadPromptWriterModel();
     /// <inheritdoc cref="LoadPromptWriterModel" />

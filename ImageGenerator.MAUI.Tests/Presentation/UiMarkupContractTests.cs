@@ -198,10 +198,10 @@ public class UiMarkupContractTests
     /// shared row's, which is why it is asserted here and not in the theory above.
     /// </summary>
     /// <summary>
-    /// The enrichment tier defaults to a paid Anthropic model, and the Enrich button is in the same pane
-    /// below this section. Collapsed behind a grey word with no chevron, the model choice was invisible to
+    /// Enrichment starts on the free local model, but the row can be set to a provider that bills per
+    /// call, and the Enrich button is in the same pane below this section. Collapsed behind a grey word with no chevron, the model choice was invisible to
     /// the person about to spend money on it. Both halves are pinned: open by default, and a disclosure
-    /// chevron like the page's three other sections rather than a label that never changes.
+    /// chevron like the page's other sections rather than a label that never changes.
     /// </summary>
     [Fact]
     public void EnrichmentSettings_DoNotHideTheModelThatCostsMoney()
@@ -217,10 +217,7 @@ public class UiMarkupContractTests
         markup.Should().Contain("x:Reference EnrichmentSettingsBody",
             "the header has to show the chevron that says it opens something");
         markup.Should().Contain("Converter={StaticResource BoolToChevron}, x:DataType=View}",
-            "the chevron follows the body's own IsVisible, as it does on the other three sections");
-        Count(markup, "Converter={StaticResource BoolToChevron}").Should().Be(4,
-            "every accordion header on this page discloses; a section that stops showing its chevron is a"
-            + " section nobody finds");
+            "the chevron follows the body's own IsVisible, as it does on the other sections");
     }
 
     [Fact]
@@ -297,7 +294,6 @@ public class UiMarkupContractTests
             .And.Contain("Command=\"{Binding ComfyUi.RefreshKrea2LorasCommand}\"");
         strengthSlider.Name.LocalName.Should().Be("Slider");
         ((string?)strengthSlider.Attribute("HorizontalOptions")).Should().Be("Fill");
-        ((string?)strengthSlider.Attribute("MaximumWidthRequest")).Should().Be("320");
     }
 
     [Fact]

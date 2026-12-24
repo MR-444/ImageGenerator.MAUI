@@ -1,5 +1,4 @@
 using FluentAssertions;
-using ImageGenerator.MAUI.Infrastructure.External.Anthropic;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using ImageGenerator.MAUI.Infrastructure.Services;
 using ImageGenerator.MAUI.Tests.TestSupport;
@@ -14,7 +13,6 @@ public class UiStateStoreTests
     private const string PromptKey = "imggen.last_prompt";
     private const string ModelKey = "imggen.last_model";
     private const string UseJsonPromptKey = "imggen.use_json_prompt";
-    private const string OllamaModelKey = "imggen.ollama_model";
     private const string PromptWriterModelKey = "imggen.prompt_writer_model";
     private const string MutationModelKey = "imggen.mutation_model";
     private const string EnrichModelKey = "imggen.enrich_model";
@@ -78,7 +76,6 @@ public class UiStateStoreTests
     // their own keys — one PER WORKFLOW, since models tolerate different resolutions —
     // and every other model shares one key.
     private const string ResolutionKey = "imggen.last_resolution";
-    private const string ComfyFamilyResolutionKey = "imggen.last_resolution.comfyui";
     private const string ComfyResolutionKey = "imggen.last_resolution.comfyui.Ideogram workflow_MR";
     private const string IdeogramModel = "ideogram-ai/ideogram-v4-balanced";
     private const string ComfyModel = "comfyui/Ideogram workflow_MR";
@@ -139,22 +136,6 @@ public class UiStateStoreTests
 
         _sut.LoadResolution("comfyui/Krea-2").Should().Be("4.0 MP");
         _sut.LoadResolution("comfyui/Krea-2-Raw").Should().Be("2.0 MP");
-    }
-
-    [Fact]
-    public void LoadResolution_ComfyWorkflowWithoutOwnPick_FallsBackToTheOldFamilyKey()
-    {
-        // Pre-per-workflow installs have a value under the family-wide key; it must keep
-        // working until the first per-workflow pick replaces it.
-        _preferences.Seed(ComfyFamilyResolutionKey, "4.0 MP");
-
-        _sut.LoadResolution(ComfyModel).Should().Be("4.0 MP");
-
-        _sut.PersistResolution("2.0 MP", ComfyModel);
-        _sut.LoadResolution(ComfyModel).Should().Be("2.0 MP",
-            "a per-workflow pick wins over the legacy family value");
-        _preferences.Get(ComfyFamilyResolutionKey, string.Empty).Should().Be("4.0 MP",
-            "the family key is read for migration only; writing it would leak one workflow's pick into others");
     }
 
     [Fact]
@@ -650,154 +631,22 @@ public class UiStateStoreTests
         act.Should().NotThrow();
     }
 
-    // The legacy tier key, imggen.prompt_writer_tier: read-only, read once on the prompt writer's first
-    // read. It must never break a startup or overwrite a model someone picked.
-    private const string PromptWriterTierKey = "imggen.prompt_writer_tier";
-    private const int LegacySonnet = 0;
-    private const int LegacyOpus = 1;
-    private const int LegacyLocal = 2;
-
     [Fact]
-    public void NoRolePickWritesTheTierKeyItNoLongerReads()
-    {
-        _preferences.Seed(PromptWriterTierKey, LegacyOpus);
-
-        _sut.PersistLlmProvider(ModelRole.Mutate, ModelProvider.OpenRouter);
-        _sut.PersistLlmModel(ModelRole.Mutate, ModelProvider.OpenRouter, "some/slug");
-        _sut.PersistLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-
-        _preferences.Get(PromptWriterTierKey, -1).Should().Be(LegacyOpus,
-            "the fossil is read and left where it is; a store that rewrote a key it no longer owns would "
-            + "be writing a value nothing can read back");
-    }
-
-    [Fact]
-    public void AMissingFossil_LeavesTheRoleOnTheFallbackItsHostAskedFor_AndTheRoleKeepsThatAnswer()
+    public void LoadLlmProvider_FirstRead_AdoptsTheCallersFallback_AndKeepsIt()
     {
         _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.OpenRouter).Should().Be(ModelProvider.OpenRouter,
-            "nothing was ever picked, so the fallback the host asked for is the answer");
+            "nothing was ever picked, so the caller's fallback is the answer");
 
         _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local).Should().Be(ModelProvider.OpenRouter,
-            "the role has answered once and for all; a second page arriving with a different fallback must not "
-            + "re-decide it, which is how a row could be reopened on somebody else's model");
-
-        // And the retired key was never written on the way past: a store that answered a question and then
-        // wrote down the answer it gave would be leaving behind a value nothing can read back.
-        _preferences.ContainsKey(PromptWriterTierKey).Should().BeFalse();
-    }
-
-    // The stored value is an int with no enum left to name it, so the numbers are written out.
-    [Theory]
-    [InlineData(LegacySonnet, ModelProvider.Anthropic)]
-    [InlineData(LegacyOpus, ModelProvider.Anthropic)]
-    [InlineData(LegacyLocal, ModelProvider.Local)]
-    public void AFossilNamesItsProviderOnTheFirstRead(int stored, ModelProvider expected)
-    {
-        _preferences.Seed(PromptWriterTierKey, stored);
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.OpenRouter).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(-1, "the old never-picked sentinel")]
-    [InlineData(99, "a value this app never wrote")]
-    public void AFossilThatMeansNothing_LeavesTheRoleOnItsFallback(int stored, string why)
-    {
-        _preferences.Seed(PromptWriterTierKey, stored);
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local).Should().Be(ModelProvider.Local, why);
+            "a second page with a different fallback must not re-decide it");
     }
 
     [Fact]
-    public void AThrowingFossilRead_DoesNotBreakTheRole()
+    public void LoadLlmProvider_GetThrows_ReturnsTheFallback()
     {
-        _preferences.Seed(PromptWriterTierKey, LegacyOpus);
         _preferences.ThrowOnGet = new InvalidOperationException("backend down");
 
         _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local).Should().Be(ModelProvider.Local);
-    }
-
-    // What a tier has to leave behind. A tier named a provider and a model in one word, so carrying over
-    // only the provider is half a migration - and the expensive half: "Sonnet" becomes "Anthropic", the
-    // model falls to this role's default, and that default is Opus. An app update would otherwise move
-    // someone onto the pricier model on a launch where nobody chose anything.
-
-    [Theory]
-    [InlineData(LegacySonnet, AnthropicModels.Sonnet)]
-    [InlineData(LegacyOpus, AnthropicModels.Opus)]
-    public void AWriterFossilCarriesTheModelItNamedAndNotJustItsProvider(int stored, string expectedModel)
-    {
-        _preferences.Seed(PromptWriterTierKey, stored);
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local).Should().Be(ModelProvider.Anthropic);
-        _sut.LoadLlmModel(ModelRole.PromptWrite, ModelProvider.Anthropic).Should().Be(expectedModel,
-            "the tier named this model, so it is the model this install was already calling");
-
-        _preferences.ContainsKey(PromptWriterTierKey).Should().BeTrue(
-            "the read leaves the fossil where it lies; a migration that deletes on sight leaves a later "
-            + "build, or a user reporting a wrong model, with nothing to check against");
-    }
-
-    [Fact]
-    public void AFossilIsAskedOnce_HoweverManyTimesTheRowIsOpened()
-    {
-        _preferences.Seed(PromptWriterTierKey, LegacyOpus);
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-
-        // The way a page is really used: opened again, and again. A first-run read that stayed live would
-        // let a retired preference keep outvoting the user long after the user had an opinion.
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local).Should().Be(ModelProvider.Anthropic);
-
-        // The user changes their mind, and the answer sticks.
-        _sut.PersistLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Anthropic).Should().Be(ModelProvider.Local);
-    }
-
-    [Fact]
-    public void AFossilThatSaidLocalPutsNoClaudeModelInTheAnthropicKey()
-    {
-        _preferences.Seed(PromptWriterTierKey, LegacyLocal);
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Anthropic).Should().Be(ModelProvider.Local);
-        _preferences.ContainsKey("imggen.prompt_writer.anthropic_model").Should().BeFalse(
-            "a tier that never named a Claude model has no business writing one under an Anthropic key");
-    }
-
-    [Fact]
-    public void APickMadeAfterAMigrationOutweighsTheMigration()
-    {
-        // The legacy tier is adopted first, then the user picks otherwise. A migration that reasserted
-        // itself on every read would undo that choice on the next navigation.
-        _preferences.Seed(PromptWriterTierKey, LegacyOpus);
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-
-        _sut.PersistLlmModel(ModelRole.PromptWrite, ModelProvider.Anthropic, "claude-sonnet-4-6");
-
-        _sut.LoadLlmModel(ModelRole.PromptWrite, ModelProvider.Anthropic).Should().Be("claude-sonnet-4-6");
-    }
-
-    [Fact]
-    public void AModelSomeonePickedIsNotRewrittenByTheFossilTheyLeftBehind()
-    {
-        _preferences.Seed(PromptWriterTierKey, LegacySonnet);
-        _sut.PersistLlmModel(ModelRole.PromptWrite, ModelProvider.Anthropic, "claude-haiku-4-5");
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-
-        _sut.LoadLlmModel(ModelRole.PromptWrite, ModelProvider.Anthropic).Should().Be("claude-haiku-4-5",
-            "the inheritance happens once, on the first read after the split, and a written model is not that");
-    }
-
-    [Fact]
-    public void OnceTheRoleHasAnswered_TheFossilStopsBeingAsked()
-    {
-        _preferences.Seed(PromptWriterTierKey, LegacyOpus);
-        _sut.PersistLlmProvider(ModelRole.PromptWrite, ModelProvider.Local);
-
-        _sut.LoadLlmProvider(ModelRole.PromptWrite, ModelProvider.OpenRouter).Should().Be(ModelProvider.Local);
-        _preferences.ContainsKey("imggen.prompt_writer.anthropic_model").Should().BeFalse(
-            "a role that has already said what it runs on has no unfinished upgrade left to apply");
     }
 
     // "Describe an idea" BuildJson checkbox: tri-state — null means "never toggled" so the page
@@ -874,28 +723,6 @@ public class UiStateStoreTests
     }
 
     // ---- One Ollama model per LLM role -------------------------------------------------
-    // A role that has never had a pick adopts imggen.ollama_model (the generation model) exactly once.
-
-    [Fact]
-    public void LoadMutationModel_NeverStored_AdoptsTheGenerationModelOnce()
-    {
-        _preferences.Seed(OllamaModelKey, "llama3.1");
-
-        _sut.LoadMutationModel().Should().Be("llama3.1");
-
-        // Adopted, not merely returned — writing it down is what makes the borrow one-time.
-        _preferences.Get<string>(MutationModelKey, string.Empty).Should().Be("llama3.1");
-    }
-
-    [Fact]
-    public void LoadPromptWriterModel_OnceItHasItsOwnValue_IgnoresTheGenerationModel()
-    {
-        _preferences.Seed(OllamaModelKey, "flux-schnell");
-        _preferences.Seed(PromptWriterModelKey, "qwen3");
-
-        _sut.LoadPromptWriterModel().Should().Be("qwen3");
-        _preferences.Get<string>(OllamaModelKey, string.Empty).Should().Be("flux-schnell");
-    }
 
     [Theory]
     [InlineData(PromptWriterModelKey)]
@@ -920,10 +747,6 @@ public class UiStateStoreTests
     [Fact]
     public void LoadEnrichModel_AfterThePickWasCleared_StaysUnset()
     {
-        // A role cleared because its model left the server must not quietly re-adopt the generation
-        // model on the next launch. LoadString reports "" as null, so the distinction lives in
-        // whether the key exists at all.
-        _preferences.Seed(OllamaModelKey, "llama3.1");
         _sut.PersistEnrichModel(string.Empty);
 
         _sut.LoadEnrichModel().Should().BeNullOrEmpty();
@@ -935,8 +758,8 @@ public class UiStateStoreTests
         _sut.PersistMutationModel("llama3.1");
 
         _preferences.Get<string>(MutationModelKey, string.Empty).Should().Be("llama3.1");
-        _preferences.ContainsKey(OllamaModelKey).Should().BeFalse(
-            "the mutation pick must never reach the key the generate button reads");
+        _preferences.ContainsKey(PromptWriterModelKey).Should().BeFalse();
+        _preferences.ContainsKey(EnrichModelKey).Should().BeFalse();
     }
 
     // ---- Which role writes which key --------------------------------------------------------
@@ -986,8 +809,6 @@ public class UiStateStoreTests
         _preferences.ContainsKey("imggen.prompt_writer.openrouter_model").Should().BeFalse(
             "the writer's OpenRouter pick belongs to the page that shows the writer");
         _preferences.ContainsKey(MutationModelKey).Should().BeFalse();
-        _preferences.ContainsKey(OllamaModelKey).Should().BeFalse(
-            "the observer picks a model that reads pictures; the generate button's tag is not its key to write");
     }
 
     [Fact]

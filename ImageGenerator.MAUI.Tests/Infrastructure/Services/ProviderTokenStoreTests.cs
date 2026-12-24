@@ -63,24 +63,22 @@ public class ProviderTokenStoreTests
 
     [Theory]
     [MemberData(nameof(Keys))]
-    public void Forget_RemovesStoredValue(string key)
+    public async Task Forget_RemovesStoredValue(string key)
     {
         _storage.Seed(key, "secret");
 
-        Store(key).Forget();
+        (await Store(key).ForgetAsync()).Should().BeTrue();
 
         _storage.Peek(key).Should().BeNull();
     }
 
     [Theory]
     [MemberData(nameof(Keys))]
-    public void Forget_RemoveThrows_SwallowedSilently(string key)
+    public async Task Forget_RemoveThrows_ReportsTheFailure(string key)
     {
         _storage.ThrowOnRemove = new InvalidOperationException("dpapi failure");
 
-        var act = () => Store(key).Forget();
-
-        act.Should().NotThrow();
+        (await Store(key).ForgetAsync()).Should().BeFalse();
     }
 
     [Theory]

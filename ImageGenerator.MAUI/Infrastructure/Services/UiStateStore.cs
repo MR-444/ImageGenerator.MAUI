@@ -16,12 +16,11 @@ public sealed class UiStateStore : IUiStateStore
     private const string FreeVramAfterRenderingKey = "imggen.free_vram_after_rendering";
     private const string AppThemeKey = "imggen.app_theme";
     private const string ResolutionKey = "imggen.last_resolution";
-    private const string ComfyUiResolutionKey = "imggen.last_resolution.comfyui";
+    private const string ComfyUiResolutionKeyPrefix = "imggen.last_resolution.comfyui.";
     private const string AspectRatioKey = "imggen.last_aspect_ratio";
     private const string ComfyUiAspectRatioKey = "imggen.last_aspect_ratio.comfyui";
     private const string ComfyUiBaseUrlKey = "imggen.comfyui_base_url";
     private const string OllamaBaseUrlKey = "imggen.ollama_base_url";
-    private const string OllamaModelKey = "imggen.ollama_model";
     private const string OllamaVisionModelKey = "imggen.ollama_vision_model";
     private const string EditCaptionOllamaModelKey = "imggen.edit_caption.ollama_model";
     private const string OllamaModelCacheKey = "imggen.ollama_model_cache";
@@ -91,11 +90,7 @@ public sealed class UiStateStore : IUiStateStore
     public string? LoadResolution(string? modelId)
     {
         var key = ResolutionKeyFor(modelId);
-        // Migration only: installs from before the per-workflow keys have their pick under the
-        // family-wide key. Nothing writes that key any more, because one workflow's pick must not
-        // reach another.
-        var v = SafeGet(key)
-                ?? (Shared.Constants.ModelConstants.ComfyUi.IsId(modelId) ? SafeGet(ComfyUiResolutionKey) : null);
+        var v = SafeGet(key);
         if (_logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("UiStateStore.LoadResolution[{Key}] -> {Value}", key, Quote(v));
         return v;
@@ -115,7 +110,7 @@ public sealed class UiStateStore : IUiStateStore
     // must not leak into another.
     private static string ResolutionKeyFor(string? modelId) =>
         Shared.Constants.ModelConstants.ComfyUi.IsId(modelId)
-            ? $"{ComfyUiResolutionKey}.{Shared.Constants.ModelConstants.ComfyUi.WorkflowName(modelId!)}"
+            ? $"{ComfyUiResolutionKeyPrefix}{Shared.Constants.ModelConstants.ComfyUi.WorkflowName(modelId!)}"
             : ResolutionKey;
 
     public string? LoadAspectRatio(string? modelId)
@@ -240,17 +235,17 @@ public sealed class UiStateStore : IUiStateStore
     public void PersistOllamaBaseUrl(string value) => PersistString(OllamaBaseUrlKey, value);
 
     // One Ollama tag per LLM role, so a pick on one page doesn't change the model the others call.
-    public string? LoadPromptWriterModel() => LoadRoleModel(PromptWriterModelKey);
+    public string? LoadPromptWriterModel() => LoadString(PromptWriterModelKey);
 
     public void PersistPromptWriterModel(string value) => PersistString(PromptWriterModelKey, value);
 
     /// <inheritdoc cref="LoadPromptWriterModel" />
-    public string? LoadMutationModel() => LoadRoleModel(MutationModelKey);
+    public string? LoadMutationModel() => LoadString(MutationModelKey);
 
     public void PersistMutationModel(string value) => PersistString(MutationModelKey, value);
 
     /// <inheritdoc cref="LoadPromptWriterModel" />
-    public string? LoadEnrichModel() => LoadRoleModel(EnrichModelKey);
+    public string? LoadEnrichModel() => LoadString(EnrichModelKey);
 
     public void PersistEnrichModel(string value) => PersistString(EnrichModelKey, value);
 
@@ -298,25 +293,17 @@ public sealed class UiStateStore : IUiStateStore
             return Enum.TryParse<ModelProvider>(LoadString(key), out var parsed) ? parsed : fallback;
         }
 
-        // No provider stored yet: the prompt writer inherits its legacy tier if one is stored;
-        // every other role starts on the caller's fallback. Either way the result is written once.
-        ModelProvider? inherited = null;
-        if (role == ModelRole.PromptWrite && LoadLegacyPromptWriterTier() is { } legacyTier)
-        {
-            inherited = legacyTier == LegacyTierLocal ? ModelProvider.Local : ModelProvider.Anthropic;
-            AdoptLegacyTierModel(role, legacyTier);
-        }
-        var adopted = inherited ?? fallback;
-        PersistString(key, adopted.ToString());
-        _logger.LogDebug("UiStateStore.{Key} adopted {Provider} once", key, adopted);
-        return adopted;
+        // First read: the caller's fallback is written down, so a later caller with another fallback
+        // gets the same answer.
+        PersistString(key, fallback.ToString());
+        _logger.LogDebug("UiStateStore.{Key} adopted {Provider} once", key, fallback);
+        return fallback;
     }
 
     public void PersistLlmProvider(ModelRole role, ModelProvider value) => PersistString(ProviderKey(role), value.ToString());
 
     public string? LoadLlmModel(ModelRole role, ModelProvider provider) => provider switch
     {
-        // The Local slot is the role's own key, seeded once from the shared Ollama model (LoadRoleModel).
         ModelProvider.Local => role switch
         {
             ModelRole.PromptWrite => LoadPromptWriterModel(),
@@ -357,59 +344,6 @@ public sealed class UiStateStore : IUiStateStore
             provider,
             LoadLlmModel(role, provider) ?? string.Empty,
             provider == ModelProvider.Local ? ModelConstants.Ollama.ResolveBaseUrl(LoadOllamaBaseUrl()) : string.Empty);
-    }
-
-    private const string PromptWriterTierKey = "imggen.prompt_writer_tier";
-    private const int LegacyTierSonnet = 0;
-    private const int LegacyTierOpus = 1;
-    private const int LegacyTierLocal = 2;
-
-    /// <summary>The stored tier, or null when the key is absent, holds -1 ("never picked"), or holds an
-    /// unknown value. Never throws.</summary>
-    private int? LoadLegacyPromptWriterTier()
-    {
-        try
-        {
-            var stored = _preferences.Get(PromptWriterTierKey, -1);
-            return stored is LegacyTierSonnet or LegacyTierOpus or LegacyTierLocal ? stored : null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Preferences.Get({Key}) failed", PromptWriterTierKey);
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// A tier named both a provider and a model. Writes the tier's model where no Anthropic model is
-    /// stored, so a "Sonnet" tier stays on Sonnet instead of falling to the role's default (Opus).
-    /// </summary>
-    private void AdoptLegacyTierModel(ModelRole role, int tier)
-    {
-        if (tier == LegacyTierLocal) return;
-        var key = AnthropicModelKey(role);
-        if (RoleKeyIsStored(key)) return;
-        PersistString(key, tier == LegacyTierOpus ? AnthropicModels.Opus : AnthropicModels.Sonnet);
-        _logger.LogDebug("UiStateStore.{Key} adopted the model its {Tier} tier named once", key, tier);
-    }
-
-    /// <summary>
-    /// Read-through seeding, the only Load that writes: a role whose key was never written adopts the
-    /// generation model and stores it, so this happens once; afterwards the role owns the value, and a
-    /// cleared value stays cleared.
-    /// </summary>
-    private string? LoadRoleModel(string key)
-    {
-        // ContainsKey, not a null check: an empty value reads as null, and a cleared role must not
-        // re-adopt the generation model.
-        if (RoleKeyIsStored(key)) return LoadString(key);
-
-        var seed = LoadString(OllamaModelKey);
-        if (string.IsNullOrWhiteSpace(seed)) return null;
-
-        PersistString(key, seed);
-        _logger.LogDebug("UiStateStore.{Key} adopted the generation model {Model} once", key, seed);
-        return seed;
     }
 
     private bool RoleKeyIsStored(string key)

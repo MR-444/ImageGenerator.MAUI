@@ -141,15 +141,64 @@ public class AppSettingsCoordinatorRolePickTests
         changes.Should().BeLessThanOrEqualTo(2, "a picker redraws on every change it is told about");
     }
 
-    [Fact]
-    public async Task ARefreshStillDropsAModelTheServerNoLongerHas()
+    private ModelChoiceState OpenLocalRow(AppSettingsCoordinator settings, ModelRole role) => new(
+        role, _store,
+        role is ModelRole.Observe or ModelRole.EditCaption ? settings.VisionModelSources : settings.TextModelSources,
+        ModelProvider.Local);
+
+    [Theory]
+    [InlineData(ModelRole.PromptWrite)]
+    [InlineData(ModelRole.Mutate)]
+    [InlineData(ModelRole.Enrich)]
+    [InlineData(ModelRole.Observe)]
+    [InlineData(ModelRole.EditCaption)]
+    public async Task ARefreshDropsAModelTheServerNoLongerHas_FromTheStoreAndTheOpenRow(ModelRole role)
     {
-        _store.PersistLlmModel(ModelRole.Mutate, ModelProvider.Local, "gone");
+        _store.PersistLlmModel(role, ModelProvider.Local, "gone");
         var settings = Build();
         settings.LoadSavedSettings();
+        var row = OpenLocalRow(settings, role);
 
         await settings.RefreshOllamaModelsCommand.ExecuteAsync(null);
 
-        _store.LoadLlmModel(ModelRole.Mutate, ModelProvider.Local).Should().BeNullOrEmpty();
+        _store.LoadLlmModel(role, ModelProvider.Local).Should().BeNullOrEmpty();
+        row.SelectedModel.Should().BeNull();
+        row.Models.Should().NotBeEmpty().And.NotContain("gone");
+    }
+
+    [Fact]
+    public async Task ARefreshThatFindsNoVisionModel_ClearsTheOpenObserverRow()
+    {
+        _ollama.Setup(c => c.ListModelInfosAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new OllamaModelInfo("llama3", ["completion"])]);
+        _store.PersistLlmModel(ModelRole.Observe, ModelProvider.Local, "gone");
+        var settings = Build();
+        settings.LoadSavedSettings();
+        var row = OpenLocalRow(settings, ModelRole.Observe);
+
+        await settings.RefreshOllamaModelsCommand.ExecuteAsync(null);
+
+        row.SelectedModel.Should().BeNull();
+        row.Models.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedOrEmptyRefresh_KeepsThePickInTheStoreAndTheOpenRow(bool offline)
+    {
+        var listing = _ollama.Setup(c => c.ListModelInfosAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()));
+        if (offline) listing.ThrowsAsync(new HttpRequestException("connection refused"));
+        else listing.ReturnsAsync([]);
+        _store.PersistLlmModel(ModelRole.Mutate, ModelProvider.Local, "gone");
+        var settings = Build();
+        settings.LoadSavedSettings();
+        var row = OpenLocalRow(settings, ModelRole.Mutate);
+
+        await settings.RefreshOllamaModelsCommand.ExecuteAsync(null);
+
+        _store.LoadLlmModel(ModelRole.Mutate, ModelProvider.Local).Should().Be("gone");
+        row.SelectedModel.Should().Be("gone");
+        row.Models.Should().Contain("gone");
     }
 }

@@ -362,7 +362,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         // Defaults live on ImageGenerationParameters only. The starting seed is random per launch.
         _parameters = new ImageGenerationParameters
         {
-            Seed = Random.Shared.NextInt64(0, ValidationConstants.SeedMaxValue)
+            Seed = Random.Shared.NextInt64(0, ValidationConstants.RandomSeedMaxValue)
         };
 
         // Seeded from the starting model, so the coordinators built below see its capabilities.
@@ -522,7 +522,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         }
 
         if (Parameters.RandomizeSeed)
-            Parameters.Seed = Random.Shared.NextInt64(0, ValidationConstants.SeedMaxValue);
+            Parameters.Seed = Random.Shared.NextInt64(0, ValidationConstants.RandomSeedMaxValue);
 
         var snapshot = Parameters.Clone();
         var job = new GenerationJob(snapshot, AddAsInputAsync, path => Navigation.MutateFromImageAsync(path));

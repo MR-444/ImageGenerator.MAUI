@@ -50,32 +50,29 @@ public class PollinationsImageGenerationServiceTests
     }
 
     [Fact]
-    public async Task GenerateImageAsync_SeedAboveInt32Max_SendsClampedSeedOnWire()
+    public async Task GenerateImageAsync_SeedAboveInt32Max_IsRefusedWithoutARequest()
     {
-        // Pollinations rejects seeds above int.MaxValue with HTTP 400. The clamp at the wire
-        // boundary keeps the entity untouched (so metadata reflects the user's seed) while the
-        // URL contains the masked-down int32 value.
-        const long seedAboveInt32 = (long)int.MaxValue + 5;
-        const long expectedClamped = seedAboveInt32 & int.MaxValue;
-
+        // Pollinations rejects such a seed, and sending a changed one would make the saved
+        // metadata name a seed that was never used.
         var parameters = new ImageGenerationParameters
         {
             Model = ModelConstants.Pollinations.Flux,
             Prompt = "a cat",
-            Seed = seedAboveInt32
+            Seed = (long)int.MaxValue + 1
         };
 
-        await _service.GenerateImageAsync(parameters);
+        var result = await _service.GenerateImageAsync(parameters);
 
-        ExtractSeedFromCapturedUrl().Should().Be(expectedClamped);
-        parameters.Seed.Should().Be(seedAboveInt32, "service must not mutate the caller's seed");
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("seed").And.Contain("2147483647");
+        _requests.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task GenerateImageAsync_SeedWithinInt32Range_SendsSeedUnchanged()
+    [Theory]
+    [InlineData(12345)]
+    [InlineData(int.MaxValue)]
+    public async Task GenerateImageAsync_SeedWithinInt32Range_SendsSeedUnchanged(long inRangeSeed)
     {
-        const long inRangeSeed = 12345;
-
         var parameters = new ImageGenerationParameters
         {
             Model = ModelConstants.Pollinations.Flux,

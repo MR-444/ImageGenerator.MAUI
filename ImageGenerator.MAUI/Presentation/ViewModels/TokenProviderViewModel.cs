@@ -66,9 +66,17 @@ public sealed partial class TokenProviderViewModel : ObservableObject
         }
     }
 
-    public void Forget()
+    /// <summary>
+    /// Deletes the stored token and clears the row. False when storage refused: the row then keeps the
+    /// token, which is still stored, so Forget can be tried again.
+    /// </summary>
+    public async Task<bool> ForgetAsync()
     {
-        _store.Forget();
+        var forgotten = Value;
+        if (!await _store.ForgetAsync()) return false;
+        // A token pasted while the deletion ran is a new one, not the one to forget.
+        if (Value != forgotten) return true;
+
         _suspendCallbacks = true;
         try
         {
@@ -79,6 +87,7 @@ public sealed partial class TokenProviderViewModel : ObservableObject
         {
             _suspendCallbacks = false;
         }
+        return true;
     }
 
     /// <summary>

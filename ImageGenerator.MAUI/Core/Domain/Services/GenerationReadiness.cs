@@ -10,18 +10,21 @@ namespace ImageGenerator.MAUI.Core.Domain.Services;
 /// </summary>
 public static class GenerationReadiness
 {
-    /// <summary>Pollinations works anonymously and ComfyUI is the user's own server; Replicate needs a token.</summary>
-    public static bool IsTokenless(string? model) =>
-        ModelConstants.Pollinations.IsId(model) || ModelConstants.ComfyUi.IsId(model);
+    /// <summary>ComfyUI is the user's own server; Replicate and Pollinations each need their own token.</summary>
+    public static bool IsTokenless(string? model) => ModelConstants.ComfyUi.IsId(model);
 
     public static bool HasRequiredToken(ImageGenerationParameters parameters) =>
-        IsTokenless(parameters.Model) || !string.IsNullOrWhiteSpace(parameters.ApiToken);
+        IsTokenless(parameters.Model)
+        || !string.IsNullOrWhiteSpace(ModelConstants.Pollinations.IsId(parameters.Model)
+            ? parameters.PollinationsApiToken
+            : parameters.ApiToken);
 
     /// <summary>The user-facing names of the required fields that are empty, in display order.</summary>
     public static IReadOnlyList<string> MissingFields(ImageGenerationParameters parameters)
     {
         var missing = new List<string>(2);
-        if (!HasRequiredToken(parameters)) missing.Add("API Token");
+        if (!HasRequiredToken(parameters)) missing.Add(
+            ModelConstants.Pollinations.IsId(parameters.Model) ? "Pollinations API Token" : "API Token");
         if (string.IsNullOrWhiteSpace(parameters.Prompt)) missing.Add("Prompt");
         return missing;
     }

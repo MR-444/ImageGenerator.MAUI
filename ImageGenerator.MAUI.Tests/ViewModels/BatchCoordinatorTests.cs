@@ -32,9 +32,11 @@ public class BatchCoordinatorTests
         Func<GenerationJob, Task>? runJob = null,
         Action<GenerationJob>? enqueueJob = null,
         string? unsupportedModelNote = null,
-        Action<string, StatusKind>? setStatus = null)
+        Action<string, StatusKind>? setStatus = null,
+        bool randomizeSeed = false)
     {
         var parameters = BuildParams();
+        parameters.RandomizeSeed = randomizeSeed;
         return new BatchCoordinator(
             promptBatchParser: new Mock<IPromptBatchParser>().Object,
             parametersAccessor: () => parameters,
@@ -44,6 +46,17 @@ public class BatchCoordinatorTests
             addAsInputAsync: _ => Task.CompletedTask,
             mutateFromImageAsync: _ => Task.CompletedTask,
             unsupportedModelNote: () => unsupportedModelNote);
+    }
+
+    [Fact]
+    public async Task RandomSeeds_StayInTheRangeEveryProviderAccepts()
+    {
+        var seeds = new List<long>();
+        var coord = Build(enqueueJob: j => seeds.Add(j.Parameters.Seed), randomizeSeed: true);
+
+        await coord.RunBatchAsync(Enumerable.Repeat("a cat", 50).ToList());
+
+        seeds.Should().HaveCount(50).And.OnlyContain(s => s >= 0 && s <= int.MaxValue);
     }
 
     [Fact]

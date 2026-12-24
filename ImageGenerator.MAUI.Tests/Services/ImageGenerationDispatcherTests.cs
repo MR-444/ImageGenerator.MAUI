@@ -124,27 +124,6 @@ public class ImageGenerationDispatcherTests
     }
 
     [Fact]
-    public async Task GenerateImageAsync_PollinationsModel_DoesNotMutateCallerParametersSeed()
-    {
-        // The dispatcher must not clamp parameters.Seed in place. A seed above int.MaxValue would
-        // change under `parameters.Seed &= int.MaxValue`.
-        StubPollinationsOk();
-
-        const long seedAboveInt32 = (long)int.MaxValue + 5;
-        var parameters = new ImageGenerationParameters
-        {
-            Model = ModelConstants.Pollinations.Flux,
-            Prompt = "a cat",
-            Seed = seedAboveInt32
-        };
-
-        await _dispatcher.GenerateImageAsync(parameters);
-
-        parameters.Seed.Should().Be(seedAboveInt32,
-            "dispatcher must leave caller's parameters untouched (seed clamp now lives at the wire boundary)");
-    }
-
-    [Fact]
     public async Task GenerateImageAsync_EmptyModelString_RoutesToReplicate()
     {
         // IsPollinations guards against null/empty, so empty model falls through to Replicate.

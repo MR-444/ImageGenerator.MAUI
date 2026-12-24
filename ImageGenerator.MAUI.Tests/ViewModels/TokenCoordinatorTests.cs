@@ -43,6 +43,7 @@ public class TokenCoordinatorTests
     [Fact]
     public void ForgetSelected_ClearsTheRow_AndReportsItThroughStatusRaised()
     {
+        _replicate.Setup(s => s.ForgetAsync()).ReturnsAsync(true);
         var sut = Create();
         sut.Providers[0].Value = "r8_typed";
         (string Message, StatusKind Kind)? status = null;
@@ -53,8 +54,44 @@ public class TokenCoordinatorTests
         sut.ForgetSelectedCommand.Execute(null);
 
         replicate.Should().BeEmpty();
-        _replicate.Verify(s => s.Forget(), Times.Once);
+        _replicate.Verify(s => s.ForgetAsync(), Times.Once);
         status.Should().Be(("Replicate token cleared from secure storage.", StatusKind.Info));
+        sut.ForgetError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ForgetSelected_WhenStorageRefuses_KeepsTheTokenAndShowsAnError()
+    {
+        _replicate.Setup(s => s.ForgetAsync()).ReturnsAsync(false);
+        var sut = Create();
+        sut.Providers[0].Value = "r8_typed";
+        StatusKind? status = null;
+        sut.StatusRaised += (_, k) => status = k;
+
+        await sut.ForgetSelectedCommand.ExecuteAsync(null);
+
+        sut.Providers[0].Value.Should().Be("r8_typed", "it is still stored, and Forget needs a value to be enabled");
+        sut.ForgetError.Should().Contain("Replicate");
+        status.Should().Be(StatusKind.Error);
+
+        sut.SelectedProvider = sut.Providers[1];
+        sut.ForgetError.Should().BeNull("the error belongs to the other provider");
+    }
+
+    [Fact]
+    public async Task ForgetSelected_KeepsATokenPastedWhileTheDeletionRuns()
+    {
+        var deletion = new TaskCompletionSource<bool>();
+        _replicate.Setup(s => s.ForgetAsync()).Returns(deletion.Task);
+        var sut = Create();
+        sut.Providers[0].Value = "r8_old";
+
+        var forget = sut.ForgetSelectedCommand.ExecuteAsync(null);
+        sut.Providers[0].Value = "r8_new";
+        deletion.SetResult(true);
+        await forget;
+
+        sut.Providers[0].Value.Should().Be("r8_new");
     }
 
     [Fact]

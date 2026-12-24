@@ -47,8 +47,8 @@ public sealed partial class TokenCoordinator : ObservableObject
         Providers.Add(new TokenProviderViewModel(
             key: "pollinations",
             displayName: "Pollinations",
-            placeholder: "Paste your Pollinations token (optional)…",
-            helperText: "Optional. Anonymous mode is rate-limited (1 req / 15 s). Register at auth.pollinations.ai for higher limits.",
+            placeholder: "Paste your Pollinations API key…",
+            helperText: "Required for Pollinations models. Create a secret (sk_) key at enter.pollinations.ai/keys. Stored in OS secure storage.",
             store: pollinationsStore,
             syncToParameters: v => PollinationsTokenChanged?.Invoke(v)));
         Providers.Add(new TokenProviderViewModel(
@@ -103,6 +103,12 @@ public sealed partial class TokenCoordinator : ObservableObject
     [ObservableProperty]
     private TokenProviderViewModel? _selectedProvider;
 
+    // Shown under the Forget button: SettingsPage has no status line. Null hides it.
+    [ObservableProperty]
+    private string? _forgetError;
+
+    partial void OnSelectedProviderChanged(TokenProviderViewModel? value) => ForgetError = null;
+
     // Null hides the result label.
     [ObservableProperty]
     private string? _civitaiConnectionStatus;
@@ -129,11 +135,18 @@ public sealed partial class TokenCoordinator : ObservableObject
     }
 
     [RelayCommand]
-    private void ForgetSelected()
+    private async Task ForgetSelectedAsync()
     {
-        if (SelectedProvider is null) return;
-        var name = SelectedProvider.DisplayName;
-        SelectedProvider.Forget();
+        if (SelectedProvider is not { } provider) return;
+        var name = provider.DisplayName;
+        ForgetError = null;
+        if (!await provider.ForgetAsync())
+        {
+            var error = $"{name} token could not be deleted from secure storage and is still saved. Try again; app.log has the details.";
+            if (ReferenceEquals(provider, SelectedProvider)) ForgetError = error;
+            StatusRaised?.Invoke(error, StatusKind.Error);
+            return;
+        }
         StatusRaised?.Invoke($"{name} token cleared from secure storage.", StatusKind.Info);
     }
 

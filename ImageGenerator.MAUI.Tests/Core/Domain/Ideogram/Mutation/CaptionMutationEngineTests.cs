@@ -323,14 +323,15 @@ public class CaptionMutationEngineTests
     // ---- Catalog / constructor ---------------------------------------------------------
 
     [Fact]
-    public void DefaultOperators_ExposesAllEight()
+    public void DefaultOperators_HoldEveryOperatorOnce_WithBothAxesCovered()
     {
-        CaptionMutationEngine.DefaultOperators.Should().HaveCount(8);
-        CaptionMutationEngine.DefaultOperators.Count(o => o.Axis == MutationAxis.Look).Should().Be(3);
-        CaptionMutationEngine.DefaultOperators.Count(o => o.Axis == MutationAxis.Scene).Should().Be(5);
-        CaptionMutationEngine.DefaultOperators.Select(o => o.Name).Should().BeEquivalentTo(
-            "SwapStyle", "BlendStyle", "ApplyOrnamentKit",
-            "MutateBbox", "MutatePalette", "RemoveElement", "AddElement", "SwapElementDesc");
+        var inTheApp = typeof(ICaptionOperator).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: false } && typeof(ICaptionOperator).IsAssignableFrom(t));
+
+        CaptionMutationEngine.DefaultOperators.Select(o => o.GetType()).Should().BeEquivalentTo(inTheApp);
+        CaptionMutationEngine.DefaultOperators.Select(o => o.Name).Should().OnlyHaveUniqueItems();
+        CaptionMutationEngine.DefaultOperators.Select(o => o.Axis).Should()
+            .Contain([MutationAxis.Look, MutationAxis.Scene]);
     }
 
     [Fact]

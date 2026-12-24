@@ -408,10 +408,6 @@ public sealed partial class AppSettingsCoordinator(
                 return;
             }
 
-            OllamaModels.ReplaceAll(models);
-            OllamaVisionModels.ReplaceAll(visionModels);
-            _uiStateStore.PersistOllamaModels(baseUrl, models, visionModels);
-
             // A role naming a tag this server no longer has fails at call time, as a 404 nobody would
             // trace back to this card — so drop it. Read from the store, which every row writes through,
             // so only a genuinely gone tag is touched and a pick made this session is left alone. Each
@@ -428,6 +424,11 @@ public sealed partial class AppSettingsCoordinator(
                 _uiStateStore.PersistLlmModel(role, ModelProvider.Local, string.Empty);
                 cleared.Add(saved);
             }
+
+            // After the drop: an open row re-reads its saved pick when its list changes, and so clears too.
+            OllamaModels.ReplaceAll(models);
+            OllamaVisionModels.ReplaceAll(visionModels);
+            _uiStateStore.PersistOllamaModels(baseUrl, models, visionModels);
 
             var dropped = cleared
                 .Distinct(StringComparer.Ordinal)

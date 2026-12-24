@@ -218,25 +218,27 @@ public class DebouncedSecureStorageWriterTests
     [Fact]
     public async Task Schedule_EmptyAfterTheDelayElapsed_DropsTheWaitingWrite()
     {
-        // Holding the writer's lock parks the delayed write between its delay and its write,
-        // where cancelling the timer no longer reaches it.
-        var writes = new ConcurrentBag<(string Key, string Value)>();
-        var sut = new DebouncedSecureStorageWriter(
+        // A flush runs the store callback before any other write may start. "typed" is scheduled inside
+        // it, so its delay elapses while it has to wait, and cancelling the timer no longer reaches it.
+        var writes = new ConcurrentQueue<string>();
+        DebouncedSecureStorageWriter sut = null!;
+        sut = new DebouncedSecureStorageWriter(
             "k", DebounceDelay, NullLogger.Instance,
-            (k, v) => { writes.Add((k, v)); return Task.CompletedTask; });
-        var gate = typeof(DebouncedSecureStorageWriter)
-            .GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(sut)!;
+            (_, v) =>
+            {
+                writes.Enqueue(v);
+                if (v != "first") return Task.CompletedTask;
+                sut.Schedule("typed");
+                Thread.Sleep(WaitPastDelayMs);
+                sut.Schedule(string.Empty);
+                return Task.CompletedTask;
+            });
 
-        sut.Schedule("typed");
-        lock (gate)
-        {
-            Thread.Sleep(WaitPastDelayMs);
-            sut.Schedule(string.Empty);
-        }
+        sut.Schedule("first");
+        sut.Flush();
         await Task.Delay(WaitPastDelayMs);
 
-        writes.Should().BeEmpty();
+        writes.Should().Equal("first");
     }
 
     [Fact]
