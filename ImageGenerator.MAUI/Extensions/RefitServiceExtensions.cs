@@ -33,8 +33,16 @@ public static class RefitServiceExtensions
             TypeInfoResolver = new DefaultJsonTypeInfoResolver()
         };
 
+    /// <summary>
+    /// The largest response body read. A Replicate prediction carries its own input, inline images
+    /// included: 14 images of 2 MiB are about 37 MiB as base64. Refit's default of 16 MiB could
+    /// refuse the answer to a prediction that is already billed.
+    /// </summary>
+    internal const int MaxResponseBytes = 64 * 1024 * 1024;
+
     private static readonly RefitSettings SharedRefitSettings = new()
     {
+        MaxResponseContentLength = MaxResponseBytes,
         ContentSerializer = new SystemTextJsonContentSerializer(CreateContentSerializerOptions())
     };
 

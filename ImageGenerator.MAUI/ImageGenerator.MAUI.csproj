@@ -75,8 +75,8 @@
 		<PackageReference Include="NLog" Version="6.2.2" />
 		<PackageReference Include="NLog.Extensions.Logging" Version="6.3.0" />
 		<!-- Refit clients use generated request builders; Refit.Reflection is not required. -->
-		<PackageReference Include="Refit" Version="17.1.0" />
-		<PackageReference Include="Refit.HttpClientFactory" Version="17.1.0" />
+		<PackageReference Include="Refit" Version="18.2.1" />
+		<PackageReference Include="Refit.HttpClientFactory" Version="18.2.1" />
 		<!-- 4.x licensed build: the license key is supplied at build time via the
 	     SIXLABORS_LICENSE_KEY secret/MSBuild property (see <SixLaborsLicenseKey>). -->
 		<PackageReference Include="SixLabors.ImageSharp" Version="4.1.4" />

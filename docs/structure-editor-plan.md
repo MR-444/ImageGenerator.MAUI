@@ -13,7 +13,7 @@ Before each phase is committed: the full test suite passes, and an OpenCodeRevie
 | 4 | MOSS-Image as a second format | done 2026-12-24 |
 | ~~5~~ | ~~Krea-2 BBOX~~ | dropped 2026-12-24: the krea2-turbo-bbox finetune is not used |
 
-Separate follow-up PR: Refit (see [Packages](#packages)).
+Separate follow-up: Refit 18.2.1, done 2026-12-24 (see [Packages](#packages)).
 
 ## Analysis
 
@@ -88,7 +88,8 @@ Already on .NET 11. No new MAUI 11 canvas feature was found, so the editor needs
   11.0.0 -> 11.0.1, System.IO.Hashing 11.0.0 -> 11.0.1, Microsoft.Extensions.Http.Resilience
   11.0.1 -> 11.1.0.
 - **Separate follow-up PR:** Refit and Refit.HttpClientFactory 17.1.0 -> 18.2.1. A major version;
-  must be 18.2.1 or later because of GHSA-9j67-h845-c745.
+  must be 18.2.1 or later because of GHSA-9j67-h845-c745. Only Replicate goes through Refit. Its client
+  reads responses up to 64 MiB instead of 18's 16 MiB, because a prediction can carry its input images.
 
 ### Other gaps (code)
 

@@ -1,4 +1,6 @@
 using FluentAssertions;
+using ImageGenerator.MAUI.Infrastructure.Imaging;
+using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Extensions;
 using ImageGenerator.MAUI.Infrastructure.External.Replicate;
 using ImageGenerator.MAUI.Infrastructure.External.Replicate.Interfaces;
@@ -84,6 +86,23 @@ public class ResiliencePolicyTests
     }
 
     [Fact]
+    public async Task ReplicateClient_ReadsAPredictionThatCarriesEveryInputImage()
+    {
+        var image = new string('A', ImagePayloadLimits.ModelInput.MaxBytes / 3 * 4);
+        var images = string.Join(',', Enumerable.Repeat($"\"{image}\"", new NanoBanana2Descriptor().Capabilities.MaxImageInputs));
+        var services = new ServiceCollection();
+        services
+            .AddRefitClient<IReplicateApi>("https://api.replicate.com")
+            .ConfigurePrimaryHttpMessageHandler(() => new BodyHandler(
+                $"{{\"id\":\"prediction-id\",\"input\":{{\"image_input\":[{images}]}},\"status\":\"succeeded\"}}"));
+        await using var provider = services.BuildServiceProvider();
+
+        var response = await provider.GetRequiredService<IReplicateApi>().GetPredictionAsync("Bearer t", "prediction-id");
+
+        response!.Status.Should().Be("succeeded");
+    }
+
+    [Fact]
     public async Task ResiliencePipeline_WrapsTransportFailuresAsApiRequestException()
     {
         var handler = new ThrowingHandler();
@@ -147,6 +166,17 @@ public class ResiliencePolicyTests
             };
             return Task.FromResult(response);
         }
+    }
+
+    private sealed class BodyHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body),
+                RequestMessage = request
+            });
     }
 
     private sealed class RecordingHandler : HttpMessageHandler
