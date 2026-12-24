@@ -70,7 +70,7 @@ public partial class IdeogramStructureEditorPage
         set => _pendingResolution = string.IsNullOrEmpty(value) ? null : Uri.UnescapeDataString(value);
     }
 
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
         StartLeaveGuard();
@@ -86,7 +86,11 @@ public partial class IdeogramStructureEditorPage
         try
         {
             _viewModel.SetIncomingResolution(_pendingResolution);
-            _viewModel.LoadFromJson(_pendingJson);
+            if (!await _viewModel.LoadAsync(_pendingJson))
+            {
+                await Shell.Current.GoToAsync("..");
+                return;
+            }
             _viewModel.TakePendingPicture(_pendingJson);
             UpdateWorkspaceLayout();
         }

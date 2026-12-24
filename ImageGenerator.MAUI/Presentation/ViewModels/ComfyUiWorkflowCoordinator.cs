@@ -88,11 +88,12 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     private ImageGenerationParameters Parameters => _parametersAccessor();
 
     /// <summary>
-    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Seven
+    /// Re-hydrate every workflow-derived control for <paramref name="modelValue"/>. Eight
     /// independent discards on purpose — see the version-token contract on the class.
     /// </summary>
     internal void RefreshForModel(string? modelValue)
     {
+        MossProbe = RefreshMossSlotAsync(modelValue);
         _ = RefreshBakedModelAsync(modelValue);
         _ = RefreshQualityPresetOptionsAsync(modelValue);
         _ = RefreshKrea2LoraOptionsAsync(modelValue);
@@ -128,6 +129,42 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
             _uiStateStore.PersistComfyUiUpscaleAfter(
                 Parameters.UpscaleAfterRender,
                 ModelConstants.ComfyUi.WorkflowName(Parameters.Model));
+        }
+    }
+
+    /// <summary>Set while a MOSS-Image workflow is selected; it reads another JSON than Ideogram.</summary>
+    [ObservableProperty]
+    private ComfyUiMossSlot? _mossSlot;
+
+    /// <summary>Done when <see cref="MossSlot"/> is right for the selected model.</summary>
+    internal Task MossProbe { get; private set; } = Task.CompletedTask;
+
+    // Monotonic token, same role as _checkpointRefreshVersion.
+    private int _mossRefreshVersion;
+
+    private async Task RefreshMossSlotAsync(string? modelValue)
+    {
+        var version = ++_mossRefreshVersion;
+        DispatchToUi(() => MossSlot = null);
+        if (!ModelConstants.ComfyUi.IsId(modelValue)) return;
+        try
+        {
+            var slot = await _checkpointService.GetWorkflowMossSlotAsync(ModelConstants.ComfyUi.WorkflowName(modelValue!));
+            // Awaited through the hop, so that MossProbe only completes once the slot is set.
+            var applied = new TaskCompletionSource();
+            DispatchToUi(() =>
+            {
+                try
+                {
+                    if (version == _mossRefreshVersion) MossSlot = slot;
+                }
+                finally { applied.SetResult(); }
+            });
+            await applied.Task;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "MOSS workflow refresh failed Model={Model}", modelValue);
         }
     }
 

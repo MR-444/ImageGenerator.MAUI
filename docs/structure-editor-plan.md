@@ -10,7 +10,7 @@ Before each phase is committed: the full test suite passes, and an OpenCodeRevie
 | 1 | Repairs + safe package updates | done 2026-12-24 |
 | 2 | Background image behind the boxes (gallery first) | done 2026-12-24; input / local image parked |
 | 3 | Better drawing | done 2026-12-24 |
-| 4 | MOSS-Image as a second format | open |
+| 4 | MOSS-Image as a second format | done 2026-12-24 |
 | ~~5~~ | ~~Krea-2 BBOX~~ | dropped 2026-12-24: the krea2-turbo-bbox finetune is not used |
 
 Separate follow-up PR: Refit (see [Packages](#packages)).
@@ -67,7 +67,7 @@ Sources: <https://github.com/OpenMOSS/MOSS-Image>,
 | Units | 0-1000 grid | pixels of the output image |
 | Origin | top left | image centre (y grows downward) |
 | Scene text | description + background + style | one `summary.caption` |
-| Palettes | yes | no such field |
+| Palettes | yes (16 image, 5 per element) | yes (`summary.palette`, `items[].palette`) |
 
 - No image editing or reference images yet. Layout prompts are called experimental.
 - Code: with "Structured JSON prompt" ticked, `PatchJsonPrompt` rejects
@@ -184,17 +184,26 @@ Result:
 
 ## Phase 4: MOSS-Image
 
-- Separate the editor's model from the Ideogram format, then add MOSS as a second format. Hide the
-  fields a format does not support.
-- **Pixel size:** ComfyUI workflows put the editor into `IsAspectRatioMode`, which only knows a ratio
-  label. MOSS needs the actual target width x height in pixels, both multiples of 16, and they must
-  equal the size the workflow renders. Derive them from aspect ratio + megapixels + `multiple`
-  exactly as ComfyUI's `ResolutionSelector` does, and check against a real run.
-- **Fields to write:** `summary.meta` (array), `summary.canvas` (e.g. `"single"`), `summary.caption`,
-  `items[].label` (`"text"`, `"object"`, `"character"`), `items[].caption`, `items[].text` (text items
-  only), `items[].bbox`, `"bbox_format": "yxyx"`, `"bbox_coord_space": "abs_centralized"`.
-- **Conversion:** grid value / 1000 x side in pixels, minus half that side.
-- **Patcher:** let the JSON path target the positive `CLIPTextEncode` of a MOSS workflow
-  (`CLIPLoader` type `moss_image`).
-- A changed aspect ratio or megapixel value after Apply makes the pixel boxes wrong, so convert when
-  the job is built, or warn.
+The selected model decides the format. The canvas, elements and undo are shared.
+
+- [x] `Core/Domain/Layout/`: MOSS model, reader/writer, rules, and conversion to and from Ideogram.
+- [x] Fields: caption, style tags (`meta`), canvas type, image palette; per element label (object,
+      character, text), description, text, tags, palette and box. Background, the style card, Mutate and
+      Enrich are hidden. MOSS needs a box for every element, so Apply names the missing ones.
+- [x] **Boxes stay on the 0-1000 grid** in the prompt box (`relative_1000`, our own name) and become
+      `abs_centralized` pixels when the job is sent, so a later change of ratio or megapixels is safe.
+      Native pixel layouts are sent unchanged. Save JSON writes pixels.
+- [x] **Size:** `ResolutionSelector`'s formula, or the latent's own numbers, rounded down to the 16-pixel
+      latent cell. If the size cannot be worked out, the job stops with a message.
+- [x] **Patcher:** writes to the `CLIPTextEncode` behind the sampler's positive input, never to the
+      negative one. Plain text leaves a workflow alone that generates its own prompt.
+- [x] **Wrong format:** Generate refuses and points to the editor. The editor asks "Convert this
+      Ideogram prompt to MOSS?" (or the reverse) and lists what is merged, dropped or missing. Cancel
+      closes the editor. The prompt box changes only on Apply.
+- [x] Pixel boxes are read with the picture's size, else the MOSS workflow's; with neither they are left out.
+- [x] An upscale pass of another model gets only the caption.
+
+Checked with a real render (4:3, 1 MP, 1184 x 880): a title and two objects from a converted Ideogram
+caption landed in their boxes.
+
+Not included: MOSS image editing, colour or depth control, Mutate and Enrich for MOSS.

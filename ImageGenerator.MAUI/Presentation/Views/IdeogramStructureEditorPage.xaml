@@ -8,7 +8,7 @@
              xmlns:vm="clr-namespace:ImageGenerator.MAUI.Presentation.ViewModels"
              x:Class="ImageGenerator.MAUI.Presentation.Views.IdeogramStructureEditorPage"
              x:DataType="vm:IdeogramStructureEditorViewModel"
-             Title="Ideogram structure editor"
+             Title="Structure editor"
              Shell.NavBarIsVisible="False"
              Padding="0">
     <ContentPage.Resources>
@@ -34,7 +34,7 @@
                     AutomationId="EditorBackButton" />
             <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
                 <Label Text="Structured prompt builder" Style="{StaticResource CardTitle}" />
-                <Label Text="Build Ideogram V4's json_prompt visually. Apply writes it into the prompt box; Save exports a portable .json file."
+                <Label Text="{Binding HeaderText}"
                        Style="{StaticResource HelperText}" />
             </VerticalStackLayout>
         </Grid>
@@ -65,24 +65,40 @@
                                        Text="{Binding IsVisible, Source={x:Reference DescriptionBody}, Converter={StaticResource BoolToChevron}, x:DataType=View}" />
                             </Grid>
                             <VerticalStackLayout x:Name="DescriptionBody" Spacing="8">
-                            <Label Text="High-level description (required, 1–2 sentences)" Style="{StaticResource FieldLabel}" />
+                            <Label Text="{Binding DescriptionLabel}" Style="{StaticResource FieldLabel}" />
                             <Editor Text="{Binding HighLevelDescription}"
                                     Placeholder="What the whole image shows…"
                                     AutoSize="Disabled"
                                     HeightRequest="110"
                                     AutomationId="EditorHighLevelEntry" />
-                            <Label Text="Background (required)" Style="{StaticResource FieldLabel}" />
+                            <Label Text="Background (required)" Style="{StaticResource FieldLabel}"
+                                   IsVisible="{Binding IsIdeogram}" />
                             <Editor Text="{Binding Background}"
+                                    IsVisible="{Binding IsIdeogram}"
                                     Placeholder="What fills the scene behind the elements…"
                                     AutoSize="Disabled"
                                     HeightRequest="110"
                                     AutomationId="EditorBackgroundEntry" />
+                            <VerticalStackLayout Spacing="8" IsVisible="{Binding IsMoss}">
+                                <Label Text="Style tags (optional, comma-separated)" Style="{StaticResource FieldLabel}" />
+                                <Entry Text="{Binding StyleTags}" Placeholder="e.g. photograph, poster, anime"
+                                       AutomationId="EditorStyleTagsEntry" />
+                                <Label Text="Canvas type" Style="{StaticResource FieldLabel}" />
+                                <Picker ItemsSource="{Binding CanvasTypes}"
+                                        SelectedItem="{Binding CanvasType}"
+                                        AutomationId="EditorCanvasTypePicker" />
+                                <Label Text="Image palette (optional, #RRGGBB, comma-separated)" Style="{StaticResource FieldLabel}" />
+                                <!-- Same split binding as the style palette Entry below (WinUI dropout guard). -->
+                                <Entry Text="{Binding StylePaletteText, Mode=OneWay}" Placeholder="#1E3A5F, #F4D58D"
+                                       TextChanged="OnStylePaletteTextChanged"
+                                       AutomationId="EditorImagePaletteEntry" />
+                            </VerticalStackLayout>
                             </VerticalStackLayout>
                         </VerticalStackLayout>
                     </Border>
 
                     <!-- CARD: Style (optional, collapsible — collapsed by default since it's optional) -->
-                    <Border Style="{StaticResource Card}" VerticalOptions="Start">
+                    <Border Style="{StaticResource Card}" VerticalOptions="Start" IsVisible="{Binding IsIdeogram}">
                         <VerticalStackLayout Spacing="8">
                             <Grid ColumnDefinitions="*,Auto" BackgroundColor="Transparent">
                                 <Grid.GestureRecognizers>
@@ -290,6 +306,18 @@
                                             AutomationId="EditorElementTextEntry" />
                                 </VerticalStackLayout>
 
+                                <VerticalStackLayout Spacing="8" IsVisible="{Binding IsMoss}">
+                                    <HorizontalStackLayout Spacing="8"
+                                                           IsVisible="{Binding SelectedElement.IsText, Converter={StaticResource InverseBool}}">
+                                        <CheckBox IsChecked="{Binding SelectedElement.IsCharacter}" VerticalOptions="Center"
+                                                  AutomationId="EditorElementIsCharacterCheckBox" />
+                                        <Label Text="This is a character (person or figure)" VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                    <Label Text="Tags (optional, comma-separated)" Style="{StaticResource FieldLabel}" />
+                                    <Entry Text="{Binding SelectedElement.TagsText}"
+                                           AutomationId="EditorElementTagsEntry" />
+                                </VerticalStackLayout>
+
                                 <Label Text="Palette (up to 5 × #RRGGBB, comma-separated)" Style="{StaticResource FieldLabel}" />
                                 <!-- Same split binding as the style palette Entry above (WinUI dropout guard). -->
                                 <Entry Text="{Binding SelectedElement.PaletteText, Mode=OneWay}" Placeholder="#FFFFFF"
@@ -384,7 +412,8 @@
                                     SemanticProperties.Description="What a box drawn on the canvas becomes"
                                     AutomationId="EditorNewBoxTypePicker" />
                         </VerticalStackLayout>
-                        <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center">
+                        <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center"
+                                             IsVisible="{Binding ShowsResolutionPicker}">
                             <Label Text="{Binding ResolutionPickerTitle}" Style="{StaticResource FieldLabel}" />
                             <Picker ItemsSource="{Binding ResolutionOptions}"
                                     SelectedItem="{Binding SelectedResolution}"
@@ -450,6 +479,7 @@
                         <VerticalStackLayout Spacing="12">
                             <Label Text="JSON preview" Style="{StaticResource CardTitle}" />
 
+                            <VerticalStackLayout Spacing="12" IsVisible="{Binding IsIdeogram}">
                             <Grid ColumnDefinitions="*,Auto" Padding="0,2">
                                 <Grid.GestureRecognizers>
                                     <TapGestureRecognizer Tapped="OnSectionHeaderTapped" CommandParameter="{x:Reference EnrichmentSettingsBody}" />
@@ -484,6 +514,7 @@
                                                  RefreshAutomationId="EditorEnrichModelRefreshButton"
                                                  StatusAutomationId="EditorEnrichModelStatusLabel" />
 
+                            </VerticalStackLayout>
                             </VerticalStackLayout>
 
                             <Editor Text="{Binding JsonPreview, Mode=OneWay}"
@@ -618,12 +649,14 @@
                         AutomationId="EditorRedoButton" />
                 <Button Text="Mutate..."
                         Command="{Binding MutateCommand}"
+                        IsVisible="{Binding IsIdeogram}"
                         Style="{StaticResource SecondaryButton}"
                         Margin="0,0,8,6"
                         SemanticProperties.Description="Hand this prompt to the mutation engine to generate variants"
                         AutomationId="EditorMutateButton" />
                 <Button Text="Enrich"
                         Command="{Binding EnrichFromLayoutCommand}"
+                        IsVisible="{Binding IsIdeogram}"
                         Style="{StaticResource SecondaryButton}"
                         IsEnabled="{Binding IsEnriching, Converter={StaticResource InverseBool}}"
                         Margin="0,0,8,6"

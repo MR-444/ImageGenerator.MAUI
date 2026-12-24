@@ -151,6 +151,26 @@ public sealed class ComfyUiCheckpointService : IComfyUiCheckpointService
         }
     }
 
+    public async Task<ComfyUiMossSlot?> GetWorkflowMossSlotAsync(string workflowName, CancellationToken ct = default)
+    {
+        try
+        {
+            var path = Path.Combine(_workflowsDirectory, workflowName + ".json");
+            if (!File.Exists(path)) return null;
+
+            return ComfyUiWorkflowPatcher.FindMossSlot(await File.ReadAllTextAsync(path, ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ComfyUI MOSS workflow probe failed Workflow={Workflow}", workflowName);
+            return null;
+        }
+    }
+
     public async Task<double?> GetWorkflowUpscaleFactorAsync(string workflowName, CancellationToken ct = default)
     {
         try

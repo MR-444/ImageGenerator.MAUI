@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using ImageGenerator.MAUI.Core.Application.Interfaces;
 using ImageGenerator.MAUI.Core.Domain.Ideogram;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Shared.Constants;
 using Microsoft.Extensions.Logging;
 using ImageGenerationParameters = ImageGenerator.MAUI.Core.Domain.Entities.ImageGenerationParameters;
@@ -117,7 +118,7 @@ public sealed partial class NavigationCoordinator
         {
             var meta = await _galleryService.ReadMetadataAsync(filePath, ct);
             if (meta is null || !meta.TryGetValue("Prompt", out var prompt)
-                || !V4JsonPromptSerializer.IsGenerationCaption(prompt))
+                || LayoutFormats.Detect(prompt) is null)
             {
                 _setStatus("This image has no structured caption to edit.", StatusKind.Warning);
                 return;
@@ -154,6 +155,8 @@ public sealed partial class NavigationCoordinator
 
     private static V4JsonPrompt? TryParse(string prompt)
     {
+        // A MOSS layout is an object too, and would parse as a caption without any content.
+        if (LayoutFormats.Detect(prompt) == LayoutFormat.Moss) return null;
         try { return V4JsonPromptSerializer.Deserialize(prompt); }
         catch (V4JsonPromptParseException) { return null; }
     }

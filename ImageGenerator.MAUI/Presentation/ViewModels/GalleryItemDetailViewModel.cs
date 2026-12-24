@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ImageGenerator.MAUI.Core.Application.Interfaces;
 using ImageGenerator.MAUI.Core.Domain.Ideogram;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Core.Domain.Ideogram.Mutation.Library;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -206,7 +207,7 @@ public partial class GalleryItemDetailViewModel : ObservableObject
             // did not ask for.
             var meta = await _galleryService.ReadMetadataAsync(FilePath);
             if (meta is null || !meta.TryGetValue("Prompt", out var prompt)
-                || !V4JsonPromptSerializer.IsGenerationCaption(prompt))
+                || LayoutFormats.Detect(prompt) is null)
             {
                 _ = FlashAsync("This image has no structured caption to edit.", 4000, isError: true);
                 return;

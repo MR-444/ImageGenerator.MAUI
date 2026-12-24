@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects.ComfyUi;
 
 namespace ImageGenerator.MAUI.Core.Domain.ComfyUi;
@@ -75,8 +76,8 @@ public static partial class ComfyUiWorkflowPatcher
         if (nodes.Count == 0)
             throw new InvalidOperationException("The workflow contains no nodes.");
 
-        var promptTarget = request.UseJsonPrompt
-            ? PatchJsonPrompt(nodes, request.Prompt)
+        var promptTarget = IsMossWorkflow(nodes) ? PatchMossPrompt(nodes, request)
+            : request.UseJsonPrompt ? PatchJsonPrompt(nodes, request.Prompt)
             : PatchPlainPrompt(nodes, request.Prompt);
 
         var inputImageNote = PatchInputImages(root, nodes, inputImageNames ?? []);
@@ -770,6 +771,9 @@ public static partial class ComfyUiWorkflowPatcher
     private static string PatchJsonPrompt(
         List<(string Id, string ClassType, JsonObject Inputs)> nodes, string prompt)
     {
+        if (LayoutFormats.Mismatch(prompt, LayoutFormat.Ideogram) is { } refusal)
+            throw new InvalidOperationException(refusal);
+
         var builders = nodes.Where(n => n.ClassType == PromptBuilderClass).ToList();
         foreach (var (_, _, inputs) in builders)
         {
@@ -817,6 +821,9 @@ public static partial class ComfyUiWorkflowPatcher
     private static string PatchPlainPrompt(
         List<(string Id, string ClassType, JsonObject Inputs)> nodes, string prompt)
     {
+        // The upscale pass gets the render's prompt. Another model has no use for a layout's boxes.
+        if (MossLayoutSerializer.IsLayout(prompt)) prompt = MossLayoutSerializer.CaptionOf(prompt);
+
         // Lowest-id CLIPTextEncode with a LITERAL text wins: deterministic, hits the positive
         // prompt in stock graphs, and never hijacks a link-driven encoder.
         var target = nodes.FirstOrDefault(n =>

@@ -77,7 +77,8 @@ public static class V4JsonPromptSerializer
         }
     }
 
-    private static bool Holds(JsonNode? source, JsonNode? kept) => source switch
+    /// <summary>Compares any two JSON trees by the rules of <see cref="HoldsAllOf"/>.</summary>
+    internal static bool Holds(JsonNode? source, JsonNode? kept) => source switch
     {
         null => true,
         JsonObject obj => obj.All(p => Holds(p.Value, (kept as JsonObject)?[p.Key])),

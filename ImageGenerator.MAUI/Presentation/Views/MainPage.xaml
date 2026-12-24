@@ -114,13 +114,13 @@
                                         Style="{StaticResource SecondaryButton}"
                                         Margin="0,0,8,6"
                                         IsVisible="{Binding SupportsJsonPromptEditor}"
-                                        SemanticProperties.Description="Open the visual builder for Ideogram's structured JSON prompt"
+                                        SemanticProperties.Description="Open the visual builder for the structured JSON prompt"
                                         AutomationId="EditStructureButton" />
                                 <Button Text="Mutate current prompt…"
                                         Command="{Binding Navigation.OpenMutationEngineCommand}"
                                         Style="{StaticResource SecondaryButton}"
                                         Margin="0,0,0,6"
-                                        IsVisible="{Binding SupportsJsonPromptEditor}"
+                                        IsVisible="{Binding SupportsMutation}"
                                         SemanticProperties.Description="Generate variants of the current structured prompt as a batch"
                                         AutomationId="MutateCurrentButton" />
                             </FlexLayout>

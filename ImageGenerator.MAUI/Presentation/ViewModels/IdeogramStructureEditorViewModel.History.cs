@@ -12,12 +12,13 @@ public partial class IdeogramStructureEditorViewModel
 {
     private sealed record FieldsState(
         string HighLevelDescription, string Background, bool IncludeStyle, string Aesthetics, string Lighting,
-        string Medium, bool IsPhoto, string ArtStyle, string PhotoStyle, string StylePaletteText);
+        string Medium, bool IsPhoto, string ArtStyle, string PhotoStyle, string StylePaletteText,
+        string StyleTags, string CanvasType);
 
     // The row object itself is part of the state, so an undone deletion brings back the same row.
     private sealed record ElementState(
         ElementItemViewModel Item, string Desc, string Text, bool HasBbox,
-        int YMin, int XMin, int YMax, int XMax, string PaletteText);
+        int YMin, int XMin, int YMax, int XMax, string PaletteText, string Type, string TagsText);
 
     /// <summary>One snapshot. The selection is restored with it but is no change of its own.</summary>
     private sealed class EditorState(FieldsState fields, ElementState[] elements, ElementItemViewModel? selected)
@@ -37,7 +38,8 @@ public partial class IdeogramStructureEditorViewModel
     private static readonly HashSet<string> FieldNames =
     [
         nameof(HighLevelDescription), nameof(Background), nameof(IncludeStyle), nameof(Aesthetics), nameof(Lighting),
-        nameof(Medium), nameof(IsPhoto), nameof(ArtStyle), nameof(PhotoStyle), nameof(StylePaletteText)
+        nameof(Medium), nameof(IsPhoto), nameof(ArtStyle), nameof(PhotoStyle), nameof(StylePaletteText),
+        nameof(StyleTags), nameof(CanvasType)
     ];
 
     // Null while the constructor runs.
@@ -49,9 +51,9 @@ public partial class IdeogramStructureEditorViewModel
 
     private EditorState Capture() => new(
         new FieldsState(HighLevelDescription, Background, IncludeStyle, Aesthetics, Lighting,
-            Medium, IsPhoto, ArtStyle, PhotoStyle, StylePaletteText),
+            Medium, IsPhoto, ArtStyle, PhotoStyle, StylePaletteText, StyleTags, CanvasType),
         [.. Elements.Select(e => new ElementState(
-            e, e.Desc, e.Text, e.HasBbox, e.YMin, e.XMin, e.YMax, e.XMax, e.PaletteText))],
+            e, e.Desc, e.Text, e.HasBbox, e.YMin, e.XMin, e.YMax, e.XMax, e.PaletteText, e.Type, e.TagsText))],
         SelectedElement);
 
     private void StartHistory()
@@ -123,12 +125,14 @@ public partial class IdeogramStructureEditorViewModel
             ArtStyle = f.ArtStyle;
             PhotoStyle = f.PhotoStyle;
             StylePaletteText = f.StylePaletteText;
+            StyleTags = f.StyleTags;
+            CanvasType = f.CanvasType;
 
             foreach (var e in state.Elements)
             {
                 (e.Item.Desc, e.Item.Text, e.Item.HasBbox) = (e.Desc, e.Text, e.HasBbox);
                 (e.Item.YMin, e.Item.XMin, e.Item.YMax, e.Item.XMax) = (e.YMin, e.XMin, e.YMax, e.XMax);
-                e.Item.PaletteText = e.PaletteText;
+                (e.Item.PaletteText, e.Item.Type, e.Item.TagsText) = (e.PaletteText, e.Type, e.TagsText);
             }
 
             ElementItemViewModel[] wanted = [.. state.Elements.Select(e => e.Item)];

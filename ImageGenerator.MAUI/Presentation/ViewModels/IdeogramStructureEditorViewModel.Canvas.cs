@@ -26,7 +26,7 @@ public partial class IdeogramStructureEditorViewModel
     public int[]? DraftBox { get; private set; }
 
     /// <summary>What a box drawn on the canvas becomes.</summary>
-    public IReadOnlyList<string> NewBoxTypes { get; } = (string[])["Object", "Text"];
+    public IReadOnlyList<string> NewBoxTypes => IsMoss ? ["Object", "Character", "Text"] : (string[])["Object", "Text"];
 
     [ObservableProperty]
     private string _newBoxType = "Object";
@@ -160,7 +160,12 @@ public partial class IdeogramStructureEditorViewModel
         CanvasPointerCancelled();
 
         if (gesture == CanvasGesture.Draw && draft is not null)
-            AddElement(NewBoxType == "Text" ? Element.TextType : Element.ObjType, draft);
+            AddElement(NewBoxType switch
+            {
+                "Text" => Element.TextType,
+                "Character" => ElementItemViewModel.CharacterType,
+                _ => Element.ObjType
+            }, draft);
         else if (gesture == CanvasGesture.Press && below is not null)
             SelectedElement = below;
     }
@@ -272,6 +277,7 @@ public partial class IdeogramStructureEditorViewModel
         {
             Desc = source.Desc,
             Text = source.Text,
+            TagsText = source.TagsText,
             PaletteText = source.PaletteText,
             HasBbox = source.HasBbox,
             YMin = source.YMin,

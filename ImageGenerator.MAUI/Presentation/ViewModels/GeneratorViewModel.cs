@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ImageGenerator.MAUI.Core.Application.Interfaces;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Core.Domain.Enums;
 using ImageGenerator.MAUI.Core.Domain.Services;
@@ -154,7 +155,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
     [NotifyPropertyChangedFor(nameof(SupportsGptInputFidelity))]
     [NotifyPropertyChangedFor(nameof(SupportsGptComplexity))]
     [NotifyPropertyChangedFor(nameof(SupportsIdeogramOptions))]
-    [NotifyPropertyChangedFor(nameof(SupportsJsonPromptEditor))]
+    [NotifyPropertyChangedFor(nameof(SupportsJsonPromptEditor), nameof(SupportsMutation))]
     [NotifyPropertyChangedFor(nameof(SupportsInputImage))]
     [NotifyPropertyChangedFor(nameof(ShowEditHelper))]
     private ModelCapabilities _capabilities;  // hydrated from registry in ctor
@@ -176,6 +177,11 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
     public bool SupportsIdeogramOptions => Capabilities.IdeogramOptions;
     // Ideogram V4 and ComfyUI workflows (whose graphs consume the caption JSON).
     public bool SupportsJsonPromptEditor => Capabilities.JsonPromptEditor;
+    // The mutation engine only knows Ideogram captions.
+    public bool SupportsMutation => SupportsJsonPromptEditor && PromptFormat == LayoutFormat.Ideogram;
+
+    /// <summary>The structured JSON the selected model reads.</summary>
+    public LayoutFormat PromptFormat => ComfyUi.MossSlot is null ? LayoutFormat.Ideogram : LayoutFormat.Moss;
 
     private void AttachParameters(ImageGenerationParameters parameters)
     {
@@ -416,6 +422,8 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         {
             if (e.PropertyName == nameof(ComfyUiWorkflowCoordinator.TakesReferenceImages))
                 OnPropertyChanged(nameof(ShowEditHelper));
+            if (e.PropertyName == nameof(ComfyUiWorkflowCoordinator.MossSlot))
+                OnPropertyChanged(nameof(SupportsMutation));
         };
 
         ProviderFilter = new ProviderFilterCoordinator(
@@ -518,6 +526,13 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
             && GenerationReadiness.JsonErrorDetail(Parameters.Prompt) is { } jsonError)
         {
             SetStatus($"Structured JSON prompt is not valid JSON: {jsonError}", StatusKind.Error);
+            return;
+        }
+
+        await ComfyUi.MossProbe;
+        if (SupportsJsonPromptEditor && LayoutFormats.Mismatch(Parameters.Prompt, PromptFormat) is { } mismatch)
+        {
+            SetStatus(mismatch, StatusKind.Error);
             return;
         }
 

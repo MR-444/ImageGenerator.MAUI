@@ -30,6 +30,12 @@ public interface IComfyUiCheckpointService
     Task<bool> GetWorkflowIsKrea2Async(string workflowName, CancellationToken ct = default);
 
     /// <summary>
+    /// How a MOSS-Image workflow (<c>CLIPLoader.type = "moss_image"</c>) gets its size, or null for
+    /// every other workflow and for missing or unreadable files.
+    /// </summary>
+    Task<ComfyUiMossSlot?> GetWorkflowMossSlotAsync(string workflowName, CancellationToken ct = default);
+
+    /// <summary>
     /// How many input images the workflow takes: one per LoadImage node (img2img / edit /
     /// upscale). Above 0 the UI shows the Input Image card, with that many slots. 0 on missing
     /// or unreadable files.

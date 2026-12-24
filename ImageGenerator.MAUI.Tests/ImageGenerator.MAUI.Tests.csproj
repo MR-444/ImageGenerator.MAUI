@@ -41,6 +41,9 @@
       <Content Include="..\comfy-workflows\Krea2-Sample.json"
                Link="TestAssets\Krea2-Sample.json"
                CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="..\comfy-workflows\moss_image_t2i-Sample.json"
+               Link="TestAssets\moss_image_t2i-Sample.json"
+               CopyToOutputDirectory="PreserveNewest" />
       <Content Include="..\comfy-workflows\Upscale-Sample.json"
                Link="TestAssets\Upscale-Sample.json"
                CopyToOutputDirectory="PreserveNewest" />

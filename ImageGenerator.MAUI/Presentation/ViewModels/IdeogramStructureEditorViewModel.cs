@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ImageGenerator.MAUI.Core.Domain.Descriptors;
 using ImageGenerator.MAUI.Core.Domain.Ideogram;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using ImageGenerator.MAUI.Presentation.Common;
 using ImageGenerator.MAUI.Presentation.Drawing;
@@ -81,6 +82,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             _selectedResolution = ResolutionOptions[0];
         }
 
+        AdoptModelFormat();
         Elements.CollectionChanged += OnElementsChanged;
         MarkSaved();
         StartHistory();
@@ -116,7 +118,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     // The caption plus the style fields, which the caption leaves out while they are switched off.
     private string Content() => string.Join('\n',
     [
-        V4JsonPromptSerializer.Serialize(BuildModel()),
+        Serialize(),
         Aesthetics.Trim(), Lighting.Trim(), Medium.Trim(), ArtStyle.Trim(), PhotoStyle.Trim(),
         .. ElementItemViewModel.ParsePalette(StylePaletteText) ?? []
     ]);
@@ -353,7 +355,9 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         CanvasHeightRequest = canvasHeight;
     }
 
-    private double? PickedRatio =>
+    private double? PickedRatio => OutputSize is { } size ? (double)size.Width / size.Height : LabelRatio;
+
+    private double? LabelRatio =>
         (IsAspectRatioMode
             ? CanvasCoordinateMapper.TryParseAspectRatioLabel(SelectedResolution, out var width, out var height)
             : CanvasCoordinateMapper.TryParseResolution(SelectedResolution, out width, out height))
@@ -381,7 +385,10 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     {
         get
         {
-            if (Picture is not { } p) return $"Layout grid: {V4JsonPrompt.CanvasSize} × {V4JsonPrompt.CanvasSize}";
+            if (Picture is not { } p)
+                return IsIdeogram ? $"Layout grid: {V4JsonPrompt.CanvasSize} × {V4JsonPrompt.CanvasSize}"
+                    : OutputSize is { } size ? $"Output size: {size.Width} × {size.Height}"
+                    : "The app cannot tell this workflow's output size, so it cannot send boxes to it.";
             var note = $"Shape of the picture: {p.Width} × {p.Height}";
             // Sizes are rounded to the model's pixel grid, so the same ratio differs by a little.
             return PickedRatio is { } picked && Math.Abs(picked / PictureRatio!.Value - 1) > 0.03
@@ -585,6 +592,12 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             return;
         }
 
+        if (IsMoss)
+        {
+            LoadMossLayout(json);
+            return;
+        }
+
         try
         {
             var model = V4JsonPromptSerializer.Deserialize(json);
@@ -599,31 +612,10 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
                 return;
             }
 
-            HighLevelDescription = model.HighLevelDescription;
-            Background = model.CompositionalDeconstruction.Background;
-
-            if (model.StyleDescription is { } style)
-            {
-                IncludeStyle = true;
-                Aesthetics = style.Aesthetics ?? string.Empty;
-                Lighting = style.Lighting ?? string.Empty;
-                Medium = style.Medium ?? string.Empty;
-                IsPhoto = !string.IsNullOrWhiteSpace(style.Photo);
-                ArtStyle = style.ArtStyle ?? string.Empty;
-                PhotoStyle = style.Photo ?? string.Empty;
-                StylePaletteText = style.ColorPalette is { Count: > 0 } ? string.Join(", ", style.ColorPalette) : string.Empty;
-            }
-
-            foreach (var element in model.CompositionalDeconstruction.Elements)
-                Elements.Add(ElementItemViewModel.FromElement(element));
-
+            Show(model);
             SelectedElement = Elements.FirstOrDefault();
             _whyApplyAsks = V4JsonPromptSerializer.HoldsAllOf(json, BuildModel()) ? null : NotFullyLoaded;
-            if (_whyApplyAsks is not null)
-                SetStatus($"Loaded {Elements.Count} element(s), but the prompt holds content this editor cannot keep. "
-                          + "Apply asks before it replaces it.", StatusKind.Warning);
-            else
-                SetStatus($"Loaded structured prompt with {Elements.Count} element(s).", StatusKind.Info);
+            ReportLoaded();
         }
         catch (V4JsonPromptParseException ex)
         {
@@ -655,7 +647,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         }
     };
 
-    public string JsonPreview => V4JsonPromptSerializer.Serialize(BuildModel(), indented: true);
+    public string JsonPreview => Serialize(indented: true);
 
     /// <summary>
     /// Validate → serialize compact → write straight into the singleton generator VM, then pop.
@@ -667,8 +659,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     [RelayCommand]
     private async Task ApplyAsync()
     {
-        var model = BuildModel();
-        if (!ReportValidation(model)) return;
+        if (!ReportValidation(Validate())) return;
 
         if (_whyApplyAsks is { } reason && !await ConfirmAsync("Replace the current prompt?",
                 reason + " Apply replaces all of it with the caption built here.", "Replace", "Cancel"))
@@ -681,7 +672,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             return;
 
         ClearEnrichPreview();
-        ApplyToGenerator(V4JsonPromptSerializer.Serialize(model));
+        ApplyToGenerator(Serialize());
         _whyApplyAsks = null;
         MarkSaved();
         await NavigateAsync("..", "Apply", "Couldn't return to the generator");
@@ -714,7 +705,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         if (_generator is null) return;
 
         var model = BuildModel();
-        if (!ReportValidation(model)) return;
+        if (!ReportValidation(V4JsonPromptValidator.Validate(model))) return;
 
         _generator.Navigation.PendingMutationBase = model;
         await NavigateAsync("mutation-engine", "Mutate", "Couldn't open the mutation engine");
@@ -753,7 +744,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         if (_enrich is null || IsEnriching) return;
 
         var model = BuildModel();
-        if (!ReportValidation(model)) return;
+        if (!ReportValidation(V4JsonPromptValidator.Validate(model))) return;
 
         // Enrichment runs on the shared role row: provider and model read from it, the pick persists
         // through it, and the service is handed a target instead of reaching into four settings for a model
@@ -876,14 +867,15 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     [RelayCommand]
     private async Task SaveToFileAsync()
     {
-        var model = BuildModel();
-        if (!ReportValidation(model)) return;
+        if (!ReportValidation(Validate())) return;
 
         var content = Content();
         try
         {
-            var pretty = V4JsonPromptSerializer.Serialize(model, indented: true);
-            ExportedPath = await _fileService.SaveAsync(model.HighLevelDescription, pretty);
+            var pretty = IsMoss
+                ? MossLayoutSerializer.ToPixels(Serialize(), OutputSize, indented: true)
+                : Serialize(indented: true);
+            ExportedPath = await _fileService.SaveAsync(HighLevelDescription.Trim(), pretty);
             _savedContent = content;
             SetStatus($"Saved: {ExportedPath}", StatusKind.Success);
         }
@@ -908,9 +900,8 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         }
     }
 
-    private bool ReportValidation(V4JsonPrompt model)
+    private bool ReportValidation(IReadOnlyList<string> errors)
     {
-        var errors = V4JsonPromptValidator.Validate(model);
         if (errors.Count == 0) return true;
 
         SetStatus(string.Join(Environment.NewLine, errors), StatusKind.Error);

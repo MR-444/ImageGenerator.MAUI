@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using ImageGenerator.MAUI.Core.Domain.Ideogram;
+using ImageGenerator.MAUI.Core.Domain.Layout;
 using ImageGenerator.MAUI.Presentation.Common;
 // MAUI's implicit usings bring in Microsoft.Maui.Controls.Element — disambiguate.
 using Element = ImageGenerator.MAUI.Core.Domain.Ideogram.Element;
@@ -16,10 +17,30 @@ public partial class ElementItemViewModel : ObservableObject
 {
     public ElementItemViewModel(string type)
     {
-        Type = type;
+        _type = type;
     }
 
-    public string Type { get; }
+    /// <summary>MOSS only: a person, which MOSS labels differently from an object.</summary>
+    public const string CharacterType = MossItem.CharacterLabel;
+
+    /// <summary>obj, text, or for MOSS also character and any other label a layout came with.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsText), nameof(IsCharacter), nameof(Summary))]
+    private string _type;
+
+    public bool IsCharacter
+    {
+        get => Type == CharacterType;
+        set
+        {
+            if (!IsText && value != IsCharacter) Type = value ? CharacterType : Element.ObjType;
+        }
+    }
+
+    /// <summary>MOSS only: comma-separated tags.</summary>
+    [ObservableProperty]
+    private string _tagsText = string.Empty;
+
     public bool IsText => Type == Element.TextType;
 
     /// <summary>Drives the row highlight. Set by the editor when its selected element changes.</summary>
@@ -121,15 +142,38 @@ public partial class ElementItemViewModel : ObservableObject
             Text = element.Text ?? string.Empty,
             PaletteText = element.ColorPalette is { Count: > 0 } ? string.Join(", ", element.ColorPalette) : string.Empty
         };
-        if (element.Bbox is { Length: 4 } bbox)
-        {
-            item.HasBbox = true;
-            item.YMin = bbox[0];
-            item.XMin = bbox[1];
-            item.YMax = bbox[2];
-            item.XMax = bbox[3];
-        }
+        item.Place(element.Bbox);
         return item;
+    }
+
+    public MossItem ToMossItem() => new()
+    {
+        Label = Type == Element.ObjType ? MossItem.ObjectLabel : Type,
+        Caption = Desc.Trim(),
+        Text = IsText ? NullIfBlank(Text) : null,
+        Bbox = HasBbox ? V4JsonPromptValidator.ClampBbox([YMin, XMin, YMax, XMax]) : null,
+        Tags = [.. LayoutConversion.SplitTags(TagsText)],
+        Palette = ParsePalette(PaletteText) ?? []
+    };
+
+    public static ElementItemViewModel FromMossItem(MossItem source)
+    {
+        var item = new ElementItemViewModel(source.Label == MossItem.ObjectLabel ? Element.ObjType : source.Label)
+        {
+            Desc = source.Caption,
+            Text = source.Text ?? string.Empty,
+            TagsText = string.Join(", ", source.Tags),
+            PaletteText = string.Join(", ", source.Palette)
+        };
+        item.Place(source.Bbox);
+        return item;
+    }
+
+    private void Place(int[]? bbox)
+    {
+        if (bbox is not { Length: 4 }) return;
+        HasBbox = true;
+        (YMin, XMin, YMax, XMax) = (bbox[0], bbox[1], bbox[2], bbox[3]);
     }
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
