@@ -80,8 +80,8 @@ public sealed class CivitaiPostingService(
 
         try
         {
-            // Upload each image first (byte-identical unless it exceeded the size cap and had to
-            // be re-encoded) and collect the post-image payloads; a single create call then
+            // Upload each image first (same pixels unless it exceeded the size cap or was rotated and
+            // had to be re-encoded) and collect the post-image payloads; a single create call then
             // groups them into one post.
             var imagePayloads = new List<Dictionary<string, object?>>(images.Count);
             var recompressed = 0;
@@ -116,7 +116,7 @@ public sealed class CivitaiPostingService(
             var outcome = publish ? "Posted to CivitAI" : "Created CivitAI draft";
             var note = recompressed == 0
                 ? "."
-                : $" ({recompressed} of {images.Count} re-encoded to fit CivitAI's {UploadLimits.MaxBytes / (1024 * 1024)} MiB limit).";
+                : $" ({recompressed} of {images.Count} re-encoded for the upload).";
             return new CivitaiPostResult(true, postId, $"{PostUrlPrefix}{postId}", outcome + note);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -151,7 +151,8 @@ public sealed class CivitaiPostingService(
         // Shrunk locally rather than letting the server reject it: the upload would otherwise push
         // ~4/3 of an oversize file over the wire before failing. The budget is bytes only — the
         // pixels an upscale existed to produce stay, and transparency stays (see
-        // ImagePayloadLimits.CivitAiUpload).
+        // ImagePayloadLimits.CivitAiUpload). The embedded recipe is cut out whether or not the post
+        // includes meta: with it on, the same data goes out in the tRPC meta field below.
         var prepared = await ImagePayloadNormalizer.PrepareAsync(bytes, UploadLimits, cancellationToken);
         if (prepared.Bytes is null)
         {

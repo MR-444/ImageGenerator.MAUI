@@ -132,7 +132,7 @@ public sealed class ReplicateImageGenerationService : IImageGenerationService
     /// The parameters with every input image reduced to what a hosted model takes
     /// (<see cref="ImagePayloadLimits.ModelInput"/>): the list holds them at the size a local
     /// ComfyUI server takes, which as a data URI inside a JSON body is far more than any hosted
-    /// endpoint wants. An image that already fits is sent as the same string, and the caller's
+    /// endpoint wants. An image that already fits only loses its metadata, and the caller's
     /// parameters stay as they are. A model that takes no input image is left alone: its
     /// descriptor sends none.
     /// </summary>
@@ -146,8 +146,8 @@ public sealed class ReplicateImageGenerationService : IImageGenerationService
         sent.ImagePrompts.Clear();
         for (var i = 0; i < parameters.ImagePrompts.Count; i++)
         {
-            var original = parameters.ImagePrompts[i];
-            var prepared = await ImagePayloadNormalizer.PrepareBase64Async(original, ImagePayloadLimits.ModelInput, ct);
+            var prepared = await ImagePayloadNormalizer.PrepareBase64Async(
+                parameters.ImagePrompts[i], ImagePayloadLimits.ModelInput, ct);
             if (prepared.Bytes is null)
                 return (null, $"input image {i + 1} cannot be sent ({prepared.Error})");
 
@@ -155,12 +155,8 @@ public sealed class ReplicateImageGenerationService : IImageGenerationService
             {
                 _logger.LogInformation(
                     "Input image {Index} re-encoded for Model={Model} {Change}", i + 1, parameters.Model, note);
-                sent.ImagePrompts.Add(Convert.ToBase64String(prepared.Bytes));
             }
-            else
-            {
-                sent.ImagePrompts.Add(original);
-            }
+            sent.ImagePrompts.Add(Convert.ToBase64String(prepared.Bytes));
         }
         return (sent, null);
     }

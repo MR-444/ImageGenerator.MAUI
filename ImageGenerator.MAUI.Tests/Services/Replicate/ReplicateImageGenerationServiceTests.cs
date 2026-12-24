@@ -258,6 +258,31 @@ public class ReplicateImageGenerationServiceTests
     }
 
     [Fact]
+    public async Task GenerateImageAsync_SendsASmallInputImageWithoutItsMetadata()
+    {
+        var parameters = new ImageGenerationParameters
+        {
+            Model = ModelConstants.Flux.Klein4b,
+            Prompt = "A test image",
+            ApiToken = "test-token"
+        };
+        var withRecipe = Convert.ToBase64String(
+            PngTextChunkWriter.WriteComment(Convert.FromBase64String(TinyPngBase64), "Comment", "an older prompt"));
+        parameters.ImagePrompts.Add(withRecipe);
+        StubHappyPath();
+
+        await _service.GenerateImageAsync(parameters);
+
+        _mockReplicateApi.Verify(x => x.CreatePredictionAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.Is<ReplicatePredictionRequest>(req =>
+                HasImagesArrayWithUri(req, "data:image/png;base64," + TinyPngBase64)),
+            It.IsAny<CancellationToken>()), Times.Once);
+        parameters.ImagePrompts.Should().Equal([withRecipe], "the job's own parameters are not rewritten");
+    }
+
+    [Fact]
     public async Task GenerateImageAsync_RefusesAnInputImageThatIsNotAnImage_WithoutCallingReplicate()
     {
         var parameters = new ImageGenerationParameters

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ImageGenerator.MAUI.Core.Domain.Services;
 using ImageGenerator.MAUI.Infrastructure.Diagnostics;
+using ImageGenerator.MAUI.Infrastructure.Imaging;
 using ImageGenerator.MAUI.Infrastructure.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -136,11 +137,18 @@ internal static class VisionChat
         IHttpClientFactory httpClientFactory, ILogger logger, VisionChatRequest request, CancellationToken ct)
     {
         var parts = new List<object> { new { type = "text", text = request.UserText } };
-        parts.AddRange(request.Base64Images.Select(image => (object)new
+        foreach (var image in request.Base64Images)
         {
-            type = "image_url",
-            image_url = new { url = ImageDataUriEncoder.BuildDataUri(image) }
-        }));
+            // The callers prepare images for either provider; metadata goes only when one leaves
+            // for the cloud.
+            var prepared = await ImagePayloadNormalizer.PrepareBase64Async(image, ImagePayloadLimits.CloudVision, ct);
+            if (prepared.Bytes is null) throw new InvalidOperationException(prepared.Error);
+            parts.Add(new
+            {
+                type = "image_url",
+                image_url = new { url = ImageDataUriEncoder.BuildDataUri(Convert.ToBase64String(prepared.Bytes)) }
+            });
+        }
 
         var body = new
         {

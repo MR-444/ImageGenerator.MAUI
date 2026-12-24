@@ -23,13 +23,18 @@ namespace ImageGenerator.MAUI.Infrastructure.Imaging;
 ///  - empty input is an error;
 ///  - a file already inside <see cref="ImagePayloadLimits.MaxBytes"/> and
 ///    <see cref="ImagePayloadLimits.MaxDimension"/>, upright (no non-default EXIF orientation),
-///    single-frame, and in a format the destination is known to take, is handed back
-///    byte-identical. No decode, no second lossy generation, no surprise for a caller that wanted
-///    its own file back;
+///    single-frame, and in a format the destination is known to take, keeps its exact pixels: no
+///    decode, no second lossy generation. What happens to its metadata depends on where it goes:
+///      - local destinations (ComfyUI, Ollama, thumbnails) get the file byte-identical, metadata
+///        included;
+///      - remote ones (Replicate, CivitAI, cloud vision models — those with
+///        <see cref="ImagePayloadLimits.StripMetadata"/>) get it through
+///        <see cref="ImageMetadataStripper"/>: GPS position, device details and embedded prompts are
+///        cut out of the file, the color profile stays;
 ///  - anything else is decoded (downsampled at decode time when over the dimension cap, and
 ///    capped to its first frame), straightened (plenty of endpoints read the pixels and ignore the
-///    EXIF orientation tag, which sends the model a sideways photo), stripped of the EXIF and XMP
-///    tags that carry GPS and device details no destination needs, and re-encoded to fit —
+///    EXIF orientation tag, which sends the model a sideways photo), stripped of EXIF, XMP, IPTC,
+///    text and comments for every destination (the color profile stays), and re-encoded to fit —
 ///    PNG while the image has a pixel that is not fully opaque, JPEG otherwise, because
 ///    flattening transparency onto a JPEG's black background invents content the user never had.
 ///    A destination with <see cref="ImagePayloadLimits.PreserveLossless"/> keeps every source
@@ -41,7 +46,9 @@ namespace ImageGenerator.MAUI.Infrastructure.Imaging;
 /// Animated sources are reduced to their first frame, which is what a single-frame encoder and
 /// every receiving model would show anyway. A file nothing can decode is refused rather than sent
 /// off to fail somewhere less legible — unless the destination reads more formats than this app
-/// does, in which case a small one of its own kind is still worth uploading.
+/// does, in which case a small one of its own kind is still worth uploading. Such a file, and any
+/// format other than PNG, JPEG and WebP, goes to that destination (CivitAI) with its metadata: the
+/// app cannot cut it out without re-encoding or breaking the file.
 ///
 /// Bytes are counted before base64, which adds about a third on top.
 /// </summary>
@@ -97,7 +104,7 @@ public static class ImagePayloadNormalizer
 
     /// <summary>
     /// Returns the bytes to send with a one-line note saying what was done to them (null when
-    /// nothing was), or an error. Exactly one of Bytes/Error on the result is non-null.
+    /// the pixels are untouched), or an error. Exactly one of Bytes/Error on the result is non-null.
     /// </summary>
     public static ImagePayload Prepare(
         byte[] bytes,
@@ -117,13 +124,9 @@ public static class ImagePayloadNormalizer
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Fast-path pass-through when the destination accepts unknown formats and imposes no
-        // dimension cap (e.g. CivitAI uploads under 10 MiB): keep caller bytes & metadata intact
-        // without even touching Image.Identify.
-        if (bytes.Length <= limits.MaxBytes && limits is { RequiresKnownFormat: false, MaxDimension: null })
-        {
-            return ImagePayload.Passthrough(bytes);
-        }
+        // The destination decodes formats this app does not, so a file that cannot be read here is
+        // still worth sending as it is, metadata included: rejecting it would break a valid upload.
+        var mayPassUnread = !limits.RequiresKnownFormat && bytes.Length <= limits.MaxBytes;
 
         ImageInfo? info;
         try
@@ -134,9 +137,7 @@ public static class ImagePayloadNormalizer
                                    or InvalidImageContentException
                                    or ImageProcessingException)
         {
-            return !limits.RequiresKnownFormat && bytes.Length <= limits.MaxBytes
-                ? ImagePayload.Passthrough(bytes)
-                : ImagePayload.Fail(UndecodableMessage);
+            return mayPassUnread ? ImagePayload.Passthrough(bytes) : ImagePayload.Fail(UndecodableMessage);
         }
         catch (OutOfMemoryException)
         {
@@ -149,18 +150,23 @@ public static class ImagePayloadNormalizer
             : (info.Width, info.Height);
 
         var overDimensionCap = limits.MaxDimension is { } cap && (sourceWidth > cap || sourceHeight > cap);
-        var needsTransform = NeedsOrientation(orientation) || info.FrameCount > 1;
+        // A destination that reads more formats than this app shows animations too.
+        var needsTransform = NeedsOrientation(orientation) || (info.FrameCount > 1 && limits.RequiresKnownFormat);
         var isKnownPassableFormat =
             info.Metadata.DecodedImageFormat is PngFormat or JpegFormat
             || PngTextChunkWriter.IsPng(bytes)
             || IsJpeg(bytes);
 
         // Pass-through: under the byte budget, under the dimension cap, upright, single-frame, and
-        // in a format the destination is known to take. Costs nothing, and keeps the caller's bytes.
+        // in a format the destination is known to take. Keeps the exact pixels.
         if (bytes.Length <= limits.MaxBytes && !overDimensionCap && !needsTransform
             && (isKnownPassableFormat || !limits.RequiresKnownFormat))
         {
-            return ImagePayload.Passthrough(bytes);
+            if (!limits.StripMetadata) return ImagePayload.Passthrough(bytes);
+            if (ImageMetadataStripper.Strip(bytes) is { } stripped) return ImagePayload.Passthrough(stripped);
+            // GIF, TIFF and the like have no lossless stripper here; only CivitAI gets this far.
+            if (!ImageMetadataStripper.Supports(bytes)) return ImagePayload.Passthrough(bytes);
+            // A PNG, JPEG or WebP with a damaged structure: re-encoding is the way to clean it.
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -188,8 +194,7 @@ public static class ImagePayloadNormalizer
             }
 
             image.Mutate(x => x.AutoOrient());
-            image.Metadata.ExifProfile = null;
-            image.Metadata.XmpProfile = null;
+            RemoveMetadata(image);
 
             // JPEGs cannot represent transparency, so skip the pixel scan when the source is JPEG.
             var isJpegSource = info.Metadata.DecodedImageFormat is JpegFormat;
@@ -225,8 +230,23 @@ public static class ImagePayloadNormalizer
                                    or InvalidImageContentException
                                    or ImageProcessingException)
         {
-            return ImagePayload.Fail(UndecodableMessage);
+            return mayPassUnread ? ImagePayload.Passthrough(bytes) : ImagePayload.Fail(UndecodableMessage);
         }
+    }
+
+    /// <summary>Clears everything the encoders would write back out, except the color profile.</summary>
+    private static void RemoveMetadata(RgbaImage image)
+    {
+        image.Metadata.ExifProfile = null;
+        image.Metadata.XmpProfile = null;
+        image.Metadata.IptcProfile = null;
+        image.Metadata.GetPngMetadata().TextData.Clear();
+        image.Metadata.GetJpegMetadata().Comments.Clear();
+
+        var frame = image.Frames.RootFrame.Metadata;
+        frame.ExifProfile = null;
+        frame.XmpProfile = null;
+        frame.IptcProfile = null;
     }
 
     private static ushort ReadExifOrientation(ImageInfo info)
@@ -363,19 +383,25 @@ public static class ImagePayloadNormalizer
 /// a JPEG is written as PNG. False writes PNG only while the image has transparency and JPEG
 /// otherwise, which is what a tight byte budget needs.
 /// </param>
+/// <param name="StripMetadata">
+/// True when the image leaves the user's own machines: a file that needs no other change still loses
+/// its metadata. A re-encoded image never keeps any, whatever this says.
+/// </param>
 public readonly record struct ImagePayloadLimits(
     int MaxBytes,
     int? MaxDimension = null,
     int JpegQuality = 85,
     bool RequiresKnownFormat = true,
-    bool PreserveLossless = false)
+    bool PreserveLossless = false,
+    bool StripMetadata = false)
 {
     /// <summary>
     /// An image attached to a generation model. Hosted models rescale to 1024–2048px internally,
     /// so the long edge here gives up nothing the model would have used; the byte budget is what
     /// keeps a dozen input images from becoming a dozen megabytes of JSON.
     /// </summary>
-    public static readonly ImagePayloadLimits ModelInput = new(2 * 1024 * 1024, MaxDimension: 2048);
+    public static readonly ImagePayloadLimits ModelInput =
+        new(2 * 1024 * 1024, MaxDimension: 2048, StripMetadata: true);
 
     /// <summary>
     /// An image uploaded to the user's own ComfyUI server. The upload is a plain multipart file on
@@ -405,23 +431,32 @@ public readonly record struct ImagePayloadLimits(
     public static readonly ImagePayloadLimits Vision = new(4 * 1024 * 1024, MaxDimension: 1024);
 
     /// <summary>
+    /// <see cref="Vision"/> for a model in the cloud. Applied when the request is sent, because the
+    /// provider can still change after the image was picked.
+    /// </summary>
+    public static readonly ImagePayloadLimits CloudVision = Vision with { StripMetadata = true };
+
+    /// <summary>
     /// A CivitAI post's media. CivitAI's upload_image rejects anything whose decoded size passes
     /// 10 MiB (observed: an upscaled PNG at 13,246,392 bytes), and it displays the file at its own
     /// resolution — so this is a byte budget only, never a resize, at a quality that keeps an
     /// upscaled render looking upscaled. It also decodes more than this app does, so a small file
-    /// the app cannot read is still worth uploading.
+    /// the app cannot read is still worth uploading. Metadata is always cut out, also when the post
+    /// includes generation data: that travels in the post request, and CivitAI does not read it from
+    /// an uploaded file.
     /// </summary>
     public static readonly ImagePayloadLimits CivitAiUpload =
-        new(10 * 1024 * 1024, JpegQuality: 92, RequiresKnownFormat: false);
+        new(10 * 1024 * 1024, JpegQuality: 92, RequiresKnownFormat: false, StripMetadata: true);
 }
 
 /// <summary>
 /// Outcome of <see cref="ImagePayloadNormalizer.Prepare"/>. Exactly one of Bytes/Error is non-null;
-/// Note is the user-facing line saying what was done to the image, null when nothing was.
+/// Note is the user-facing line saying what was done to the picture. It is null when the pixels are
+/// untouched, which includes a file that only lost its metadata: always send Bytes, not the original.
 /// </summary>
 public sealed record ImagePayload(byte[]? Bytes, string? Note, string? Error)
 {
-    /// <summary>The caller's own bytes, untouched.</summary>
+    /// <summary>The caller's own file with its pixels untouched.</summary>
     public static ImagePayload Passthrough(byte[] bytes) => new(bytes, null, null);
 
     /// <summary>Different bytes than went in; Note says how.</summary>

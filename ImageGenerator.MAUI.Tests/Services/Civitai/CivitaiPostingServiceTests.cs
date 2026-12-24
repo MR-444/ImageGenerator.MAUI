@@ -215,6 +215,34 @@ public sealed class CivitaiPostingServiceTests : IDisposable
             "files under the cap must still upload byte-identical");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostImage_NeverUploadsTheEmbeddedRecipe(bool includeMeta)
+    {
+        using var image = new Image<Rgba32>(4, 4, new Rgba32(10, 20, 30));
+        using var ms = new MemoryStream();
+        image.SaveAsPng(ms);
+        var saved = ImageGenerator.MAUI.Infrastructure.Imaging.PngTextChunkWriter.WriteComment(
+            ms.ToArray(), "Comment", "Prompt: my secret prompt");
+        var path = Path.Combine(_tempDir, "render.png");
+        await File.WriteAllBytesAsync(path, saved);
+        _handler.Enqueue(HttpStatusCode.OK, UploadResponse);
+        _handler.Enqueue(HttpStatusCode.OK, CreatePostResponse);
+
+        var result = await _sut.PostImageAsync(
+            path, "t", includeMeta ? new Dictionary<string, object> { ["prompt"] = "sent as data" } : null, null);
+
+        result.Success.Should().BeTrue(because: result.Message);
+        result.Message.Should().NotContain("re-encoded");
+        var uploaded = Convert.FromBase64String(UploadedDataArgument());
+        Encoding.UTF8.GetString(uploaded).Should().NotContain("my secret prompt");
+        SixLabors.ImageSharp.Image.Identify(uploaded).Width.Should().Be(4);
+        _handler.Requests[1].Body.Contains("sent as data").Should().Be(includeMeta,
+            "the post request carries the generation data, and only when asked to");
+        (await File.ReadAllBytesAsync(path)).Should().Equal(saved, "the saved file keeps its recipe");
+    }
+
     /// <summary>
     /// Interleaving random noise with gradients defeats PNG's LZ77 byte matching (producing
     /// a file > 10 MiB), while still exhibiting spatial color correlation so JPEG's DCT
