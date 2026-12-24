@@ -978,6 +978,56 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         graph["1"]!["inputs"]!["image"]!.GetValue<string>().Should().Be("up2.png");
     }
 
+    private ImageGenerationParameters Ideogram46EditParameters(params byte[][] images)
+    {
+        File.WriteAllText(Path.Combine(_workflowDir, "Ideogram46 Edit.json"),
+            """
+            {
+              "1": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+              "2": { "class_type": "LoadImage", "inputs": { "image": "b.png" } },
+              "3": { "class_type": "CLIPTextEncode", "inputs": { "text": "old" } },
+              "5": { "class_type": "Ideogram46Conditioning", "inputs": { "image_1": ["1", 0], "image_2": ["2", 0] } },
+              "9": { "class_type": "SaveImage", "inputs": { "images": ["5", 0], "filename_prefix": "x" } }
+            }
+            """);
+        var parameters = Parameters(json: false, model: "comfyui/Ideogram46 Edit");
+        foreach (var image in images) parameters.ImagePrompts.Add(Convert.ToBase64String(image));
+        return parameters;
+    }
+
+    [Fact]
+    public async Task Ideogram46Edit_OverTheReferenceBudget_UploadsImage1Unchanged_AndTheOtherShrunkToFit()
+    {
+        var edited = Picture(4096, 4096, png: true);
+        var reference = Picture(3000, 2000, png: false);
+
+        var result = await _service.GenerateImageAsync(Ideogram46EditParameters(edited, reference));
+
+        result.ImageData.Should().NotBeNull(because: result.Message);
+        _uploads.Should().HaveCount(2);
+        _uploads[0].Bytes.AsSpan().SequenceEqual(edited).Should().BeTrue("image 1 is the image being edited");
+        _uploads[1].MediaType.Should().Be("image/jpeg");
+        var sent = SixLabors.ImageSharp.Image.Identify(_uploads[1].Bytes);
+        sent.Width.Should().BeLessThan(3000);
+        (Ideogram46ReferenceBudget.Tokens(4096, 4096) + Ideogram46ReferenceBudget.Tokens(sent.Width, sent.Height))
+            .Should().BeLessThanOrEqualTo(Ideogram46ReferenceBudget.MaxTokens, "the node rejects the job otherwise");
+        _logger.Messages.Should().Contain(m => m.Contains("references scaled down") && m.Contains("image 2 3000x2000->"));
+    }
+
+    [Fact]
+    public async Task Ideogram46Edit_ReferencesThatCannotFit_FailsBeforeAnyHttp()
+    {
+        // Image 1 leaves room for 4096 tokens; five strips need 5120 and are already at the 256 px minimum.
+        var strip = Picture(4096, 256, png: true);
+
+        var result = await _service.GenerateImageAsync(
+            Ideogram46EditParameters(Picture(4096, 4096, png: true), strip, strip, strip, strip, strip));
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("Use fewer images or a smaller image 1");
+        _requests.Should().BeEmpty("a job the node would reject must not upload anything");
+    }
+
     [Fact]
     public async Task LoadImageWorkflow_WithAnImageNothingCanDecode_FailsWithoutAnyHttp()
     {

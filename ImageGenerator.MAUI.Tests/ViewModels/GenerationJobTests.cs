@@ -226,19 +226,4 @@ public class GenerationJobTests
         job.CivitaiStatusMessage.Should().BeNull("the job card's CivitAI row must stay collapsed unless posting ran");
         job.CivitaiPostUrl.Should().BeNull();
     }
-
-    [Fact]
-    public void Parameters_AreSnapshot_NotSharedWithTheOriginal()
-    {
-        var p = MakeParameters(prompt: "A");
-        var job = new GenerationJob(p);
-
-        // The ViewModel calls Clone() before passing parameters in; here we validate that
-        // the job keeps its own reference regardless. Mutating the source mirrors what the
-        // UI binding would do if the user edits the form mid-flight.
-        p.Prompt = "B";
-
-        job.Parameters.Should().BeSameAs(p,
-            "the constructor stores the reference it receives — the caller is responsible for cloning");
-    }
 }

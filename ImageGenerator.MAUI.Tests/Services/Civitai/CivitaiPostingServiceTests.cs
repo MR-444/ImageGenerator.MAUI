@@ -167,10 +167,11 @@ public sealed class CivitaiPostingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PostImage_OversizeFile_UploadsRecompressedJpegAtSameDimensions()
+    public async Task PostImage_OversizeFile_UploadsRecompressedJpegAtSameDimensions_AndLeavesTheLocalFileUntouched()
     {
         var oversizePath = WriteIncompressiblePng(2600, 2600);
-        new FileInfo(oversizePath).Length.Should().BeGreaterThan(10 * 1024 * 1024);
+        var originalBytes = await File.ReadAllBytesAsync(oversizePath);
+        originalBytes.Length.Should().BeGreaterThan(10 * 1024 * 1024);
 
         _handler.Enqueue(HttpStatusCode.OK, UploadResponse);
         _handler.Enqueue(HttpStatusCode.OK, CreatePostResponse);
@@ -185,20 +186,7 @@ public sealed class CivitaiPostingServiceTests : IDisposable
         using var sent = SixLabors.ImageSharp.Image.Load(uploaded);
         sent.Width.Should().Be(2600, "re-encoding must preserve the upscaled resolution");
         sent.Height.Should().Be(2600);
-    }
-    
-    [Fact]
-    public async Task PostImage_OversizeFile_LeavesTheLocalFileUntouched()
-    {
-        var oversizePath = WriteIncompressiblePng(2600, 2600);
-        var originalBytes = await File.ReadAllBytesAsync(oversizePath);
-
-        _handler.Enqueue(HttpStatusCode.OK, UploadResponse);
-        _handler.Enqueue(HttpStatusCode.OK, CreatePostResponse);
-
-        await _sut.PostImageAsync(oversizePath, "t", null, null);
-
-        (await File.ReadAllBytesAsync(oversizePath)).Should().Equal(originalBytes,
+        (await File.ReadAllBytesAsync(oversizePath)).AsSpan().SequenceEqual(originalBytes).Should().BeTrue(
             "re-encoding happens in memory for the upload only");
     }
 

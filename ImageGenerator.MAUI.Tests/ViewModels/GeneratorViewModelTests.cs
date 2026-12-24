@@ -1275,9 +1275,14 @@ public partial class GeneratorViewModelTests
     {
         // The suppression flag is scoped tightly: a real user pick after boot must still
         // persist. This is the positive case that complements the two negative cases above.
-        _viewModel.Parameters.Model = ModelConstants.Flux.Pro11;
+        _mockUiStateStore.Setup(s => s.LoadModel()).Returns(ModelConstants.Flux.Pro11);
+        _viewModel.LoadSavedUiState();
+        _viewModel.Parameters.Model.Should().Be(ModelConstants.Flux.Pro11, "the restore has to have happened");
 
-        _mockUiStateStore.Verify(s => s.PersistModel(ModelConstants.Flux.Pro11), Times.Once);
+        SelectModel(ModelConstants.Flux.Klein4b);
+
+        _mockUiStateStore.Verify(s => s.PersistModel(ModelConstants.Flux.Klein4b), Times.Once);
+        _mockUiStateStore.Verify(s => s.PersistModel(It.IsAny<string>()), Times.Once, "only the pick is saved, not the restore");
     }
 
     // Repro for the bug "model isn't persisted, always shows flux-2-max" — simulate the full
