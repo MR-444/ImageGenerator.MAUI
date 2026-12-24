@@ -44,6 +44,12 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
     private static readonly TimeSpan CancelNotifyTimeout = TimeSpan.FromSeconds(5);
     // WS connect budget: a proxied/blocked setup must degrade to polling fast, not stall the job.
     private static readonly TimeSpan WsConnectTimeout = TimeSpan.FromSeconds(15);
+    // Upper bound for POST /prompt, which does not run on the user's token (see QueuePromptAsync).
+    private static readonly TimeSpan DefaultQueueTimeout = TimeSpan.FromMinutes(3);
+    // How long a canceled job still waits for POST /prompt to answer with the prompt id.
+    private static readonly TimeSpan DefaultQueueCancelGrace = TimeSpan.FromSeconds(5);
+    // Least time a GET /history gets, so the last check at the deadline can still be answered.
+    private static readonly TimeSpan MinHistoryRequestTimeout = TimeSpan.FromSeconds(15);
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IModelDescriptorRegistry _registry;
@@ -54,6 +60,8 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _maxPollDuration;
     private readonly Func<IComfyUiSocket> _socketFactory;
+    private readonly TimeSpan _queueTimeout;
+    private readonly TimeSpan _queueCancelGrace;
 
     public ComfyUiImageGenerationService(
         IHttpClientFactory httpClientFactory,
@@ -64,7 +72,9 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
         string? workflowsDirectoryOverride = null,
         TimeSpan? pollInterval = null,
         TimeSpan? maxPollDuration = null,
-        Func<IComfyUiSocket>? socketFactory = null)
+        Func<IComfyUiSocket>? socketFactory = null,
+        TimeSpan? queueTimeout = null,
+        TimeSpan? queueCancelGrace = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
@@ -75,6 +85,8 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
         _pollInterval = pollInterval ?? DefaultPollInterval;
         _maxPollDuration = maxPollDuration ?? DefaultMaxPollDuration;
         _socketFactory = socketFactory ?? (() => new ClientWebSocketComfyUiSocket());
+        _queueTimeout = queueTimeout ?? DefaultQueueTimeout;
+        _queueCancelGrace = queueCancelGrace ?? DefaultQueueCancelGrace;
     }
 
     public async Task<GeneratedImage> GenerateImageAsync(
@@ -90,7 +102,10 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                 return Fail($"ComfyUI descriptor for '{parameters.Model}' did not return a ComfyUiRequest payload.");
             }
 
-            var templatePath = Path.Combine(_workflowsDirectory, request.WorkflowName + ".json");
+            if (ResolveTemplatePath(request.WorkflowName) is not { } templatePath)
+            {
+                return Fail($"'{request.WorkflowName}' is not a valid workflow name.");
+            }
             if (!File.Exists(templatePath))
             {
                 return Fail(
@@ -147,10 +162,12 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                 inputImages = [.. fitted.Images];
             }
 
-            var baseUrl = _uiStateStore.LoadComfyUiBaseUrl() ?? ModelConstants.ComfyUi.DefaultBaseUrl;
-            if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
+            var baseUrl = ModelConstants.ComfyUi.ResolveBaseUrl(_uiStateStore.LoadComfyUiBaseUrl());
+            if (!ServerUrl.TryParse(baseUrl, out var baseUri))
             {
-                return Fail($"The ComfyUI server URL '{baseUrl}' is not a valid absolute URL — fix it in the ComfyUI server setting.");
+                return Fail(
+                    $"The ComfyUI server URL '{baseUrl}' is not a valid http(s) URL — it must start with "
+                    + "http:// or https://. Fix it in the ComfyUI server setting.");
             }
 
             // Re-read per run like the base URL — a header edit applies to the next job
@@ -219,6 +236,7 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                 LogBenchmark(
                     request.WorkflowName, promptId: null, useSageAttention,
                     patched.SageAttentionLoaderIds.Count, "queue_error", benchmark.ElapsedMilliseconds);
+                cancellationToken.ThrowIfCancellationRequested();
                 return Fail(promptId.Error);
             }
 
@@ -226,18 +244,25 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             // (CrashLogger) — these two INFO lines carry the run timeline instead.
             _logger.LogInformation("ComfyUI queued PromptId={PromptId}", promptId.Value);
 
+            // One deadline for the ws wait and the polling together. Monotonic, so a clock
+            // correction cannot move it.
+            var deadline = Environment.TickCount64 + (long)_maxPollDuration.TotalMilliseconds;
+
             try
             {
+                // Canceled while POST /prompt was in flight: the server has the job by now.
+                cancellationToken.ThrowIfCancellationRequested();
+
                 // Live progress + completion signal; on any ws failure this returns silently
                 // and the poll below carries the job exactly as before.
                 if (socket is not null)
                 {
-                    await WaitViaWebSocketAsync(socket, promptId.Value!, progress, cancellationToken);
+                    await WaitViaWebSocketAsync(socket, promptId.Value!, progress, deadline, cancellationToken);
                 }
-                
+
                 // First iteration returns immediately when the ws saw completion; otherwise
-                // this is the unchanged 2 s polling fallback.
-                var entry = await PollHistoryAsync(httpClient, baseUri, promptId.Value!, cancellationToken);
+                // this is the 2 s polling fallback for whatever time is left.
+                var entry = await PollHistoryAsync(httpClient, baseUri, promptId.Value!, deadline, cancellationToken);
                 benchmark.Stop();
 
                 if (entry.Status?.StatusStr == "error"
@@ -292,9 +317,9 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
         }
         catch (OperationCanceledException)
         {
-            // Pre-queue cancellation (template read, POST /prompt): nothing exists server-side
-            // yet, so there is nothing to stop. Post-queue cancellation is handled by the
-            // nested catch above, which notifies the server first.
+            // Canceled before the server confirmed a prompt id, so there is no job to name in a
+            // server-side cancel. Once the id is known, the nested catch above notifies the
+            // server first.
             return Fail("Image generation was canceled.");
         }
         catch (TimeoutException ex)
@@ -306,6 +331,20 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             _logger.LogError(ex, "ComfyUiImageGenerationService.GenerateImageAsync threw Model={Model}", parameters.Model);
             return Fail(FormatError(ex));
         }
+    }
+
+    /// <summary>
+    /// The template file for a workflow name, or null when the name is not a plain file name
+    /// inside the workflows folder.
+    /// </summary>
+    private string? ResolveTemplatePath(string workflowName)
+    {
+        if (workflowName.AsSpan().ContainsAny('/', '\\', '\0')) return null;
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_workflowsDirectory))
+                   + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(root, workflowName + ".json"));
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
     private void LogBenchmark(
@@ -378,7 +417,35 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
         return (storedName, null);
     }
 
+    /// <summary>
+    /// Queues the graph. The request does not run on the user's token: a cancel that aborted it
+    /// after the server accepted the job would lose the prompt id and leave the render running.
+    /// A cancel instead shortens the wait to <see cref="_queueCancelGrace"/>; the caller then
+    /// cancels the job by its id. Without a cancel, <see cref="_queueTimeout"/> bounds the call.
+    /// </summary>
     private async Task<(string? Value, string? Error)> QueuePromptAsync(
+        HttpClient httpClient, Uri baseUri, string graphJson, string clientId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var queueCts = new CancellationTokenSource(_queueTimeout);
+        using var onCancel = ct.Register(() => queueCts.CancelAfter(_queueCancelGrace));
+        try
+        {
+            return await SendPromptAsync(httpClient, baseUri, graphJson, clientId, queueCts.Token);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "ComfyUI canceled while queueing, no prompt id received — a job may still run on the server");
+            throw new OperationCanceledException(ct);
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw new TimeoutException(
+                "ComfyUI did not answer the queue request in time — the job may still have been queued on the server.", ex);
+        }
+    }
+
+    private async Task<(string? Value, string? Error)> SendPromptAsync(
         HttpClient httpClient, Uri baseUri, string graphJson, string clientId, CancellationToken ct)
     {
         var body = new JsonObject
@@ -481,16 +548,17 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
     /// either way — the caller's /history fetch handles both), reporting sampler progress
     /// along the way. Every event is filtered by prompt id: clientId routing should already
     /// isolate us, but a browser tab on the same server must never confuse the app. Returns
-    /// normally on any socket failure so the caller falls back to polling.
+    /// normally on any socket failure so the caller falls back to polling, and at the deadline
+    /// so the caller checks /history once: the completion event may have been lost.
     /// </summary>
     private async Task WaitViaWebSocketAsync(
-        IComfyUiSocket socket, string promptId, IProgress<JobProgress>? progress, CancellationToken ct)
+        IComfyUiSocket socket, string promptId, IProgress<JobProgress>? progress, long deadline, CancellationToken ct)
     {
         try
         {
-            // Same overall deadline as the poll loop, enforced on the receive calls.
+            // The deadline shared with the poll loop, enforced on the receive calls.
             using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadlineCts.CancelAfter(_maxPollDuration);
+            deadlineCts.CancelAfter(RemainingUntil(deadline));
 
             while (true)
             {
@@ -502,6 +570,11 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     throw;
+                }
+                catch (Exception) when (deadlineCts.IsCancellationRequested)
+                {
+                    _logger.LogWarning("ComfyUI ws reported no completion before the deadline — checking /history once");
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -550,15 +623,15 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
         {
             throw; // user cancel — the caller's cancel path notifies the server
         }
-        catch (OperationCanceledException)
-        {
-            throw new TimeoutException(PollTimeoutMessage()); // ws stayed silent past the deadline
-        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "ComfyUI ws receive failed — falling back to polling");
         }
     }
+
+    /// <summary>Time left until an <see cref="Environment.TickCount64"/> deadline, never negative.</summary>
+    private static TimeSpan RemainingUntil(long deadline) =>
+        TimeSpan.FromMilliseconds(Math.Max(0, deadline - Environment.TickCount64));
 
     private string PollTimeoutMessage() =>
         $"ComfyUI did not finish within {_maxPollDuration.TotalMinutes:0} minutes — "
@@ -621,40 +694,56 @@ public sealed class ComfyUiImageGenerationService : IImageGenerationService
             && entry[1].ValueKind == JsonValueKind.String
             && entry[1].GetString() == promptId);
 
-    /// <summary>Same loop shape as ReplicateHelper.PollForOutputAsync: the per-request HTTP
-    /// resilience bounds each GET; this loop owns the overall deadline.</summary>
+    /// <summary>
+    /// Polls until the job is in the history or the deadline passes. Always checks at least once,
+    /// even past the deadline, so a job that finished while its ws events were lost is collected.
+    /// </summary>
     private async Task<ComfyUiHistoryEntry> PollHistoryAsync(
-        HttpClient httpClient, Uri baseUri, string promptId, CancellationToken ct)
+        HttpClient httpClient, Uri baseUri, string promptId, long deadline, CancellationToken ct)
     {
         var historyUri = new Uri(baseUri, $"history/{Uri.EscapeDataString(promptId)}");
-        var deadline = DateTimeOffset.UtcNow + _maxPollDuration;
 
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (DateTimeOffset.UtcNow > deadline)
+            if (await FetchHistoryEntryAsync(httpClient, historyUri, promptId, deadline, ct) is { } entry)
+            {
+                return entry;
+            }
+
+            var remaining = RemainingUntil(deadline);
+            if (remaining == TimeSpan.Zero)
             {
                 throw new TimeoutException(PollTimeoutMessage());
             }
+            await Task.Delay(remaining < _pollInterval ? remaining : _pollInterval, ct);
+        }
+    }
 
-            using var response = await httpClient.GetAsync(historyUri, ct);
-            var body = await ReadBodySafeAsync(response, ct);
-            if (response.IsSuccessStatusCode)
-            {
-                var history = TryDeserialize<Dictionary<string, ComfyUiHistoryEntry>>(body);
-                if (history is not null && history.TryGetValue(promptId, out var entry))
-                {
-                    return entry;
-                }
-            }
-            else
+    /// <summary>One GET /history/{id}; null while the job is not in the history yet.</summary>
+    private async Task<ComfyUiHistoryEntry?> FetchHistoryEntryAsync(
+        HttpClient httpClient, Uri historyUri, string promptId, long deadline, CancellationToken ct)
+    {
+        var remaining = RemainingUntil(deadline);
+        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        requestCts.CancelAfter(remaining > MinHistoryRequestTimeout ? remaining : MinHistoryRequestTimeout);
+        try
+        {
+            using var response = await httpClient.GetAsync(historyUri, requestCts.Token);
+            var body = await ReadBodySafeAsync(response, requestCts.Token);
+            if (!response.IsSuccessStatusCode)
             {
                 // Transient server hiccup — log and keep polling until the deadline.
                 _logger.LogWarning(
                     "ComfyUI HTTP {StatusCode} on GET /history/{PromptId}", (int)response.StatusCode, promptId);
+                return null;
             }
 
-            await Task.Delay(_pollInterval, ct);
+            return TryDeserialize<Dictionary<string, ComfyUiHistoryEntry>>(body)?.GetValueOrDefault(promptId);
+        }
+        catch (OperationCanceledException) when (requestCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(PollTimeoutMessage());
         }
     }
 

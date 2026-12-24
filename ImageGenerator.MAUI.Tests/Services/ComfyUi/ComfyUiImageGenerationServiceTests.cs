@@ -432,6 +432,75 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         _requests.Should().NotContain(r => r.RequestUri!.AbsolutePath == "/interrupt");
     }
 
+    [Fact]
+    public async Task CanceledWhilePromptIsInFlight_StillCancelsTheAcceptedJob()
+    {
+        using var cts = new CancellationTokenSource();
+        _promptResponse = () => { cts.Cancel(); return PromptOk(); };
+
+        var result = await _service.GenerateImageAsync(Parameters(), cts.Token);
+
+        result.Message.Should().Be("Image generation was canceled.");
+        var deleteIndex = _requests.FindIndex(r =>
+            r.Method == HttpMethod.Post && r.RequestUri!.AbsolutePath == "/queue");
+        deleteIndex.Should().BeGreaterThan(-1, "the server accepted the job before the cancel");
+        _requestBodies[deleteIndex].Should().Contain(PromptId);
+        HistoryRequestCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CanceledWhilePromptStalls_GivesUpAfterTheGracePeriod()
+    {
+        using var cts = new CancellationTokenSource();
+        var service = BuildService(
+            new StallingPromptHandler(onPrompt: cts.Cancel), queueCancelGrace: TimeSpan.FromMilliseconds(50));
+
+        var result = await service.GenerateImageAsync(Parameters(), cts.Token).WaitAsync(TimeSpan.FromSeconds(30));
+
+        result.Message.Should().Be("Image generation was canceled.");
+    }
+
+    [Fact]
+    public async Task PromptStalls_WithoutCancel_EndsAtTheQueueTimeout()
+    {
+        var service = BuildService(new StallingPromptHandler(), queueTimeout: TimeSpan.FromMilliseconds(50));
+
+        var result = await service.GenerateImageAsync(Parameters()).WaitAsync(TimeSpan.FromSeconds(30));
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("did not answer the queue request");
+    }
+
+    private ComfyUiImageGenerationService BuildService(
+        HttpMessageHandler? handler = null,
+        string? workflowsDirectory = null,
+        TimeSpan? maxPollDuration = null,
+        TimeSpan? queueTimeout = null,
+        TimeSpan? queueCancelGrace = null) => new(
+            new StubHttpClientFactory(() => new HttpClient(handler ?? _handler.Object, disposeHandler: false)),
+            ModelDescriptorRegistry.Default(),
+            _uiState.Object,
+            _authStore.Object,
+            _logger,
+            workflowsDirectoryOverride: workflowsDirectory ?? _workflowDir,
+            pollInterval: TimeSpan.FromMilliseconds(1),
+            maxPollDuration: maxPollDuration ?? TimeSpan.FromSeconds(5),
+            socketFactory: () => _socket,
+            queueTimeout: queueTimeout,
+            queueCancelGrace: queueCancelGrace);
+
+    /// <summary>Answers everything except POST /prompt, which hangs until its token fires.</summary>
+    private sealed class StallingPromptHandler(Action? onPrompt = null) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath != "/prompt") return Json("{}");
+            onPrompt?.Invoke();
+            await Task.Delay(Timeout.Infinite, ct);
+            return PromptOk();
+        }
+    }
+
     // ---- WebSocket progress (ws://host/ws?clientId=…) -------------------------------------
     // The ws is the progress + completion signal; outputs still come from /history (which the
     // poll loop fetches exactly once when the ws already saw completion). Any ws failure
@@ -526,6 +595,32 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
 
         result.ImageData.Should().BeNull();
         result.Message.Should().Contain("CUDA out of memory");
+    }
+
+    [Fact]
+    public async Task Ws_SilentPastTheDeadline_CollectsAJobThatFinishedAnyway()
+    {
+        _socket = new FakeComfyUiSocket(); // the completion event was lost
+        var service = BuildService(maxPollDuration: TimeSpan.FromMilliseconds(100));
+
+        var result = await service.GenerateImageAsync(Parameters());
+
+        result.ImageData.Should().NotBeNull();
+        HistoryRequestCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Ws_SilentPastTheDeadline_JobUnfinished_TimesOutAfterOneHistoryCheck()
+    {
+        _socket = new FakeComfyUiSocket();
+        for (var i = 0; i < 1000; i++) _historyResponses.Enqueue(HistoryEmpty);
+        var service = BuildService(maxPollDuration: TimeSpan.FromMilliseconds(100));
+
+        var result = await service.GenerateImageAsync(Parameters());
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("did not finish within");
+        HistoryRequestCount.Should().Be(1, "the ws wait used up the deadline the polling shares");
     }
 
     [Fact]
@@ -636,10 +731,13 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         result.Message.Should().Contain("undersized");
     }
 
-    [Fact]
-    public async Task NullStoreValue_FallsBackToTheDefaultBaseUrl()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task BlankStoreValue_FallsBackToTheDefaultBaseUrl(string? stored)
     {
-        _uiState.Setup(s => s.LoadComfyUiBaseUrl()).Returns((string?)null);
+        _uiState.Setup(s => s.LoadComfyUiBaseUrl()).Returns(stored);
 
         await _service.GenerateImageAsync(Parameters());
 
@@ -656,7 +754,37 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         var result = await _service.GenerateImageAsync(Parameters());
 
         result.ImageData.Should().BeNull();
-        result.Message.Should().Contain("not a valid absolute URL");
+        result.Message.Should().Contain("not a valid http(s) URL");
+        _requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("localhost:8188")] // parses as an absolute URI with the scheme "localhost"
+    [InlineData("ftp://test-host:8188")]
+    [InlineData("file:///C:/comfy")]
+    public async Task BaseUrlWithoutHttpScheme_FailsWithSettingGuidance(string baseUrl)
+    {
+        _uiState.Setup(s => s.LoadComfyUiBaseUrl()).Returns(baseUrl);
+
+        var result = await _service.GenerateImageAsync(Parameters());
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain(baseUrl).And.Contain("http://");
+        _requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("comfyui/../My Workflow")]
+    [InlineData(@"comfyui/..\My Workflow")]
+    public async Task WorkflowNameOutsideTheFolder_IsRefusedWithoutHttp(string model)
+    {
+        // The file exists one level up, so only the containment check can refuse it.
+        var service = BuildService(workflowsDirectory: Path.Combine(_workflowDir, "sub"));
+
+        var result = await service.GenerateImageAsync(Parameters(model: model));
+
+        result.ImageData.Should().BeNull();
+        result.Message.Should().Contain("not a valid workflow name");
         _requests.Should().BeEmpty();
     }
 
