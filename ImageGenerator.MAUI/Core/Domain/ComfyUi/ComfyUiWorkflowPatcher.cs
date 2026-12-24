@@ -268,7 +268,12 @@ public static partial class ComfyUiWorkflowPatcher
                 .Where(n => n.Inputs["megapixels"]?.GetValueKind() == JsonValueKind.Number)
                 .Select(n => n.Inputs["megapixels"]!.GetValue<double>())
                 .ToList();
-            return new ComfyUiResolutionSlot(literal.Count > 0 ? literal.Max() : null);
+            // Each input counts on its own: PatchResolution leaves linked ones alone, so a picker
+            // for an input no selector has as a literal would do nothing.
+            var hasAspectRatio = selectors.Any(n =>
+                n.Inputs["aspect_ratio"]?.GetValueKind() == JsonValueKind.String);
+            if (literal.Count == 0 && !hasAspectRatio) return null;
+            return new ComfyUiResolutionSlot(literal.Count > 0 ? literal.Max() : null, hasAspectRatio);
         }
         catch (JsonException)
         {
@@ -866,12 +871,37 @@ public static partial class ComfyUiWorkflowPatcher
             return "; no ResolutionSelector node — workflow keeps its own resolution";
         }
 
+        // Only literals are patched; a linked input belongs to the workflow's own wiring.
+        var patchedNodes = 0;
+        var keptInputs = 0;
         foreach (var (_, _, inputs) in selectors)
         {
-            if (aspectRatio is not null) inputs["aspect_ratio"] = aspectRatio;
-            if (megapixels is not null) inputs["megapixels"] = megapixels;
+            var touched = false;
+            if (aspectRatio is not null)
+            {
+                if (inputs["aspect_ratio"]?.GetValueKind() == JsonValueKind.String)
+                {
+                    inputs["aspect_ratio"] = aspectRatio;
+                    touched = true;
+                }
+                else keptInputs++;
+            }
+            if (megapixels is not null)
+            {
+                if (inputs["megapixels"]?.GetValueKind() == JsonValueKind.Number)
+                {
+                    inputs["megapixels"] = megapixels;
+                    touched = true;
+                }
+                else keptInputs++;
+            }
+            if (touched) patchedNodes++;
         }
-        return $"; resolution on {selectors.Count} ResolutionSelector node(s)";
+
+        if (patchedNodes == 0)
+            return "; no literal ResolutionSelector input — workflow keeps its own resolution";
+        var kept = keptInputs == 0 ? string.Empty : $" ({keptInputs} linked input(s) kept)";
+        return $"; resolution on {patchedNodes} ResolutionSelector node(s){kept}";
     }
 
     /// <summary>

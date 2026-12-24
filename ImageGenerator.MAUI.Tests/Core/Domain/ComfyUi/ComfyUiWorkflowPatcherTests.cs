@@ -539,9 +539,39 @@ public class ComfyUiWorkflowPatcherTests
             """
             {
               "4": { "class_type": "PrimitiveFloat", "inputs": { "value": 6.0 } },
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": ["4", 0], "megapixels": ["4", 0] } }
+            }
+            """).Should().BeNull("linked inputs are never patched, so neither picker would do anything");
+    }
+
+    [Fact]
+    public void ResolutionSlot_PartlyLinkedSelector_KeepsThePickerThatWorks()
+    {
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
               "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": ["4", 0] } }
             }
-            """).Should().Be(new ComfyUiResolutionSlot(null), "a linked value is not the author's literal");
+            """).Should().Be(new ComfyUiResolutionSlot(null, HasAspectRatio: true));
+
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": ["4", 0], "megapixels": 2.0 } }
+            }
+            """).Should().Be(new ComfyUiResolutionSlot(2.0, HasAspectRatio: false));
+    }
+
+    [Fact]
+    public void ResolutionSlot_SeveralSelectors_CountALiteralOnAnyOfThem()
+    {
+        ComfyUiWorkflowPatcher.FindResolutionSlot(
+            """
+            {
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": ["4", 0], "megapixels": 2.0 } },
+              "9": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": ["4", 0] } }
+            }
+            """).Should().Be(new ComfyUiResolutionSlot(2.0, HasAspectRatio: true));
     }
 
     [Fact]
@@ -674,6 +704,47 @@ public class ComfyUiWorkflowPatcherTests
         var selector = JsonNode.Parse(result.GraphJson)!["37"]!["inputs"]!;
         selector["aspect_ratio"]!.GetValue<string>().Should().Be("4:3 (Standard)");
         selector["megapixels"]!.GetValue<double>().Should().Be(1.5);
+    }
+
+    [Fact]
+    public void Resolution_LinkedInputsAreKept_AndTheNoteSaysSo()
+    {
+        const string template =
+            """
+            {
+              "4": { "class_type": "PrimitiveFloat", "inputs": { "value": 6.0 } },
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": ["4", 0], "megapixels": ["4", 0] } },
+              "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "x" } }
+            }
+            """;
+
+        var result = ComfyUiWorkflowPatcher.Patch(template, Request(ar: "1:1 (Square)", mp: 2.0));
+
+        var selector = JsonNode.Parse(result.GraphJson)!["5"]!["inputs"]!;
+        selector["aspect_ratio"]!.GetValueKind().Should().Be(JsonValueKind.Array);
+        selector["megapixels"]!.GetValueKind().Should().Be(JsonValueKind.Array);
+        result.PromptTargetDescription.Should().Contain("workflow keeps its own resolution")
+            .And.NotContain("resolution on");
+    }
+
+    [Fact]
+    public void Resolution_MixedSelector_PatchesOnlyTheLiteral()
+    {
+        const string template =
+            """
+            {
+              "4": { "class_type": "PrimitiveFloat", "inputs": { "value": 6.0 } },
+              "5": { "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "3:2 (Photo)", "megapixels": ["4", 0] } },
+              "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "x" } }
+            }
+            """;
+
+        var result = ComfyUiWorkflowPatcher.Patch(template, Request(ar: "1:1 (Square)", mp: 2.0));
+
+        var selector = JsonNode.Parse(result.GraphJson)!["5"]!["inputs"]!;
+        selector["aspect_ratio"]!.GetValue<string>().Should().Be("1:1 (Square)");
+        selector["megapixels"]!.GetValueKind().Should().Be(JsonValueKind.Array);
+        result.PromptTargetDescription.Should().Contain("resolution on 1 ResolutionSelector node(s) (1 linked input(s) kept)");
     }
 
     [Fact]

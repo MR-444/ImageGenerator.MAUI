@@ -374,7 +374,8 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
     /// The aspect-ratio and megapixel pickers patch a ResolutionSelector node. A workflow that
     /// instead scales its input image to a pixel count (img2img) keeps the megapixel picker, at its
     /// own value by default, and drops the aspect ratio, which the image sets. A workflow with
-    /// neither sizes itself, so both pickers are hidden and no megapixels are sent. One exported
+    /// neither sizes itself, so both pickers are hidden and no megapixels are sent. The same goes
+    /// for a selector input that is linked to another node: its picker is hidden. One exported
     /// above 4 MP gets the higher megapixel values up to its own.
     /// </summary>
     internal async Task RefreshResolutionSupportAsync(string? modelValue)
@@ -392,7 +393,7 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
             if (slot is null)
             {
                 _logger.LogInformation(
-                    "Aspect-ratio and megapixel pickers hidden: workflow {Workflow} has no ResolutionSelector "
+                    "Aspect-ratio and megapixel pickers hidden: workflow {Workflow} has no literal ResolutionSelector input "
                     + "and no single input-image ImageScaleToTotalPixels node",
                     workflowName);
             }
@@ -401,10 +402,14 @@ public sealed partial class ComfyUiWorkflowCoordinator : ObservableObject
             {
                 if (version != _resolutionRefreshVersion) return;
                 // The option list changes before Capabilities, as in RefreshCapabilities.
-                if (slot is null)
+                if (slot?.BakedMegapixels is null)
                 {
                     _applyResolutionOptions(null, null);
-                    _capsSetter(_capsAccessor() with { AspectRatio = false, Resolutions = null });
+                    _capsSetter(_capsAccessor() with
+                    {
+                        AspectRatio = slot is { HasAspectRatio: true } && _capsAccessor().AspectRatio,
+                        Resolutions = null
+                    });
                 }
                 else
                 {
