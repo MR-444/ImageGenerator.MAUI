@@ -81,15 +81,18 @@
                         Clicked="OnPostToCivitaiClicked" Style="{StaticResource PrimaryButton}"
                         IsEnabled="{Binding IsPosting, Converter={StaticResource InverseBool}}"
                         AutomationId="GalleryPostCivitaiButton" />
-                <HorizontalStackLayout Grid.Row="1" Grid.ColumnSpan="4" Spacing="8">
-                    <ActivityIndicator IsRunning="{Binding IsPosting}" IsVisible="{Binding IsPosting}" HeightRequest="18" WidthRequest="18" />
+                <!-- The star column lets a long status wrap instead of pushing the button off the page. -->
+                <Grid Grid.Row="1" Grid.ColumnSpan="4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <ActivityIndicator IsRunning="{Binding IsPosting}" IsVisible="{Binding IsPosting}" HeightRequest="18" WidthRequest="18" VerticalOptions="Center" />
+                    <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
                     <Label Text="{Binding CivitaiStatusMessage}" IsVisible="{Binding CivitaiStatusMessage, Converter={StaticResource NonEmptyStringToBool}}"
                            Style="{StaticResource HelperText}" AutomationId="GalleryCivitaiStatusLabel" />
                     <Label Text="{Binding BreedStatusMessage}" IsVisible="{Binding BreedStatusMessage, Converter={StaticResource NonEmptyStringToBool}}"
                            Style="{StaticResource HelperText}" AutomationId="GalleryBreedStatusLabel" />
-                    <Button Text="Open draft" Command="{Binding OpenLastPostCommand}" Style="{StaticResource SecondaryButton}"
+                    </VerticalStackLayout>
+                    <Button Grid.Column="2" Text="Open draft" Command="{Binding OpenLastPostCommand}" Style="{StaticResource SecondaryButton}" VerticalOptions="Center"
                             IsVisible="{Binding HasLastPost}" AutomationId="GalleryOpenDraftButton" />
-                </HorizontalStackLayout>
+                </Grid>
             </Grid>
         </Border>
 

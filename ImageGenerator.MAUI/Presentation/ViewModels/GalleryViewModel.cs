@@ -266,13 +266,12 @@ public partial class GalleryViewModel : ObservableObject, IDisposable
         try
         {
             var images = new List<CivitaiImagePost>(selected.Count);
-            string? firstPrompt = null;
             foreach (var item in selected)
             {
                 var fileMeta = await _galleryService.ReadMetadataAsync(item.FilePath, ct);
-                firstPrompt ??= fileMeta is not null && fileMeta.TryGetValue("Prompt", out var p) ? p : null;
+                var title = CivitaiTitleBuilder.Build(fileMeta?.GetValueOrDefault("Prompt") ?? string.Empty);
                 var meta = CivitaiIncludeMeta ? CivitaiMetaBuilder.BuildFromFileMetadata(fileMeta) : null;
-                images.Add(new CivitaiImagePost(item.FilePath, meta));
+                images.Add(new CivitaiImagePost(item.FilePath, meta, title));
             }
 
             var modelVersionId = CivitaiModelReference.ParseVersionId(CivitaiModelRef);
@@ -280,9 +279,8 @@ public partial class GalleryViewModel : ObservableObject, IDisposable
             // instead of silently posting to the profile.
             var refNotRecognized = !string.IsNullOrWhiteSpace(CivitaiModelRef) && modelVersionId is null;
 
-            var title = CivitaiTitleBuilder.Build(firstPrompt ?? string.Empty);
             var result = await _civitaiPostingService.PostImagesAsync(
-                images, title, modelVersionId, publish: false, ct);
+                images, title: string.Empty, modelVersionId, publish: false, ct);
 
             _logger.LogInformation(
                 "Gallery CivitAI draft finished Success={Success} PostId={PostId} Images={Count} ModelVersionId={ModelVersionId}",

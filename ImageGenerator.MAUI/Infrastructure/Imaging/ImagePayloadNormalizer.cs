@@ -159,14 +159,26 @@ public static class ImagePayloadNormalizer
 
         // Pass-through: under the byte budget, under the dimension cap, upright, single-frame, and
         // in a format the destination is known to take. Keeps the exact pixels.
-        if (bytes.Length <= limits.MaxBytes && !overDimensionCap && !needsTransform
-            && (isKnownPassableFormat || !limits.RequiresKnownFormat))
+        // The budget counts what is sent, so metadata goes first.
+        if (!overDimensionCap && !needsTransform && (isKnownPassableFormat || !limits.RequiresKnownFormat))
         {
-            if (!limits.StripMetadata) return ImagePayload.Passthrough(bytes);
-            if (ImageMetadataStripper.Strip(bytes) is { } stripped) return ImagePayload.Passthrough(stripped);
-            // GIF, TIFF and the like have no lossless stripper here; only CivitAI gets this far.
-            if (!ImageMetadataStripper.Supports(bytes)) return ImagePayload.Passthrough(bytes);
-            // A PNG, JPEG or WebP with a damaged structure: re-encoding is the way to clean it.
+            // GIF, TIFF and the like have no lossless stripper here; only CivitAI gets those. Null is
+            // a PNG, JPEG or WebP with a damaged structure: re-encoding is the way to clean it.
+            var sendable = limits.StripMetadata && ImageMetadataStripper.Supports(bytes)
+                ? ImageMetadataStripper.Strip(bytes)
+                : bytes;
+            if (sendable is not null && sendable.Length <= limits.MaxBytes) return ImagePayload.Passthrough(sendable);
+        }
+
+        // Re-encoding keeps only the first frame, and a destination that shows animations must not
+        // get a still image in place of one.
+        if (info.FrameCount > 1 && !limits.RequiresKnownFormat)
+        {
+            return ImagePayload.Fail(bytes.Length > limits.MaxBytes
+                ? $"The animated image is {SizeOf(bytes.Length)}, over the {SizeOf(limits.MaxBytes)} allowed, " +
+                  "and shrinking it would lose the animation — export a smaller one."
+                : "The animated image is rotated by a tag or slightly damaged, and fixing that would lose " +
+                  "the animation — export it again from an image editor.");
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -201,14 +213,14 @@ public static class ImagePayloadNormalizer
             var lossless = !isJpegSource && (limits.PreserveLossless || HasTransparency(image));
 
             byte[]? smallest = null;
-            foreach (var rung in Rungs(limits))
+            foreach (var (edge, quality) in Rungs(limits, lossless))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var attempt = EncodeInPlace(image, rung, limits, lossless);
+                var attempt = EncodeInPlace(image, edge, quality, limits, lossless);
                 if (attempt.Bytes.Length <= limits.MaxBytes)
                 {
-                    return ImagePayload.Reencoded(attempt.Bytes, Note(sourceWidth, sourceHeight, attempt, bytes));
+                    return ImagePayload.Reencoded(attempt.Bytes, Note(sourceWidth, sourceHeight, attempt, bytes, limits));
                 }
 
                 smallest = attempt.Bytes;
@@ -264,27 +276,33 @@ public static class ImagePayloadNormalizer
     private static bool SwapsAxes(ushort orientation) => orientation is >= 5 and <= 8;
 
     /// <summary>
-    /// The long edges to try, in strictly decreasing order. A limit with no cap (a CivitAI upload,
-    /// where the resolution is the whole point of having upscaled) gets one attempt at its own
-    /// pixels and must take the failure if that does not reach the budget.
+    /// The attempts to make, from best to smallest. With a dimension cap the long edge goes down in
+    /// strictly decreasing order. Without one (a CivitAI upload, where the resolution is the whole
+    /// point of having upscaled) the pixels stay and the JPEG quality goes down instead; a PNG has
+    /// no quality to lower, so it gets one attempt.
     /// </summary>
-    private static int?[] Rungs(ImagePayloadLimits limits)
+    private static (int? Edge, int Quality)[] Rungs(ImagePayloadLimits limits, bool lossless)
     {
         if (limits.MaxDimension is not { } cap)
         {
-            return [null];
+            (int? Edge, int Quality) full = (null, limits.JpegQuality);
+            return lossless
+                ? [full]
+                : [full, .. QualitySteps.Where(q => q < limits.JpegQuality).Select(q => ((int?)null, q))];
         }
 
-        List<int?> rungs =
+        return
         [
-            cap,
-            .. ShrinkSteps.Where(step => step < cap).Select(step => (int?)step)
+            (cap, limits.JpegQuality),
+            .. ShrinkSteps.Where(step => step < cap).Select(step => ((int?)step, limits.JpegQuality))
         ];
-        return [.. rungs];
     }
 
+    // Below 60 a render shows visible blocks; it is better to say it does not fit.
+    private static readonly int[] QualitySteps = [85, 78, 70, 60];
+
     /// <summary>What one encode attempt produced, at what size, and in which encoder.</summary>
-    private sealed record EncodedPayload(byte[] Bytes, int Width, int Height, bool Lossless);
+    private sealed record EncodedPayload(byte[] Bytes, int Width, int Height, bool Lossless, int Quality);
 
     /// <summary>
     /// Mutates the working image down in place if its longest edge exceeds <paramref name="maxEdge"/>
@@ -294,6 +312,7 @@ public static class ImagePayloadNormalizer
     private static EncodedPayload EncodeInPlace(
         RgbaImage image,
         int? maxEdge,
+        int quality,
         ImagePayloadLimits limits,
         bool lossless)
     {
@@ -311,8 +330,8 @@ public static class ImagePayloadNormalizer
         using var buffer = new MemoryStream(Math.Min(limits.MaxBytes, 64 * 1024));
         image.Save(buffer, lossless
             ? new PngEncoder()
-            : new JpegEncoder { Quality = limits.JpegQuality });
-        return new EncodedPayload(buffer.ToArray(), image.Width, image.Height, lossless);
+            : new JpegEncoder { Quality = quality });
+        return new EncodedPayload(buffer.ToArray(), image.Width, image.Height, lossless, quality);
     }
 
     private static bool HasTransparency(RgbaImage image)
@@ -339,15 +358,19 @@ public static class ImagePayloadNormalizer
     /// <summary>
     /// The one line the user gets about their file: what it was, what is going out instead. The
     /// dimensions are only named when they changed, so a file that merely changed container reads
-    /// as "1.2 MB → 480 KB JPEG" rather than pretending to have been shrunk.
+    /// as "1.2 MB → 480 KB JPEG" rather than pretending to have been shrunk. The JPEG quality is
+    /// named when it had to go below the destination's own.
     /// </summary>
-    private static string Note(int sourceWidth, int sourceHeight, EncodedPayload encoded, byte[] sourceBytes)
+    private static string Note(
+        int sourceWidth, int sourceHeight, EncodedPayload encoded, byte[] sourceBytes, ImagePayloadLimits limits)
     {
         var resized = sourceWidth == encoded.Width && sourceHeight == encoded.Height
             ? string.Empty
             : $"{sourceWidth}×{sourceHeight} → {encoded.Width}×{encoded.Height}, ";
         return $"{resized}{SizeOf(sourceBytes.Length)} → {SizeOf(encoded.Bytes.Length)} " +
-               $"{(encoded.Lossless ? "PNG" : "JPEG")}";
+               (encoded.Lossless ? "PNG"
+                   : encoded.Quality < limits.JpegQuality ? $"JPEG at quality {encoded.Quality}"
+                   : "JPEG");
     }
 
     internal static bool IsJpeg(ReadOnlySpan<byte> bytes) =>

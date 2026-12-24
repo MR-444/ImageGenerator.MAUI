@@ -29,11 +29,13 @@ public interface ICivitaiPostingService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Uploads every image in <paramref name="images"/> byte-identical and creates ONE post
+    /// Uploads every image in <paramref name="images"/> without its metadata and creates ONE post
     /// containing all of them (a single CivitAI gallery card, swipeable) — used by the
     /// Gallery's batch posting. Each image carries its own optional <see cref="CivitaiImagePost.Meta"/>.
     /// <paramref name="publish"/> false creates a DRAFT (the Gallery flow, so the user reviews
-    /// and publishes on the site); true publishes immediately. Same fail-soft contract as
+    /// and publishes on the site); true publishes immediately. An image that cannot be sent is left
+    /// out and named in the result. The post is titled after the first image in it that has a
+    /// <see cref="CivitaiImagePost.Title"/>, else <paramref name="title"/>. Same fail-soft contract as
     /// <see cref="PostImageAsync"/>: server-side failures return an unsuccessful result.
     /// </summary>
     Task<CivitaiPostResult> PostImagesAsync(
@@ -48,7 +50,7 @@ public interface ICivitaiPostingService
 }
 
 /// <summary>One image in a multi-image post: its file path and optional structured meta.</summary>
-public sealed record CivitaiImagePost(string FilePath, IReadOnlyDictionary<string, object>? Meta);
+public sealed record CivitaiImagePost(string FilePath, IReadOnlyDictionary<string, object>? Meta, string? Title = null);
 
 public sealed record CivitaiPostResult(bool Success, int? PostId, string? PostUrl, string Message);
 

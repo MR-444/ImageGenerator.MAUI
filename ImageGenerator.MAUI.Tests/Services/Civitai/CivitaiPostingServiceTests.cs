@@ -363,6 +363,56 @@ public sealed class CivitaiPostingServiceTests : IDisposable
 
     // ---- PostImagesAsync (Gallery batch — one draft, many images) ----
 
+    /// <summary>An animation with a damaged size field, which cannot be cleaned without flattening it.</summary>
+    private string WriteRefusedAnimation()
+    {
+        using var image = new Image<Rgba32>(8, 8, new Rgba32(1, 2, 3));
+        using var second = new Image<Rgba32>(8, 8, new Rgba32(200, 2, 3));
+        image.Frames.AddFrame(second.Frames.RootFrame);
+        using var ms = new MemoryStream();
+        image.SaveAsWebp(ms);
+        var webp = ms.ToArray();
+        BitConverter.GetBytes(webp.Length + 100).CopyTo(webp, 4);
+        var path = Path.Combine(_tempDir, "animation.webp");
+        File.WriteAllBytes(path, webp);
+        return path;
+    }
+
+    [Fact]
+    public async Task PostImages_OneRefusedFile_IsLeftOutAndNamed()
+    {
+        _handler.Enqueue(HttpStatusCode.OK, UploadResponse);
+        _handler.Enqueue(HttpStatusCode.OK, UploadResponse);
+        _handler.Enqueue(HttpStatusCode.OK, CreatePostResponse);
+
+        var result = await _sut.PostImagesAsync(
+            [
+                new CivitaiImagePost(WriteRefusedAnimation(), null, "a red dragon"),
+                new CivitaiImagePost(_imagePath, null, "a portrait"),
+                new CivitaiImagePost(_imagePath, null, "another portrait")
+            ],
+            title: "", modelVersionId: null, publish: false);
+
+        result.Success.Should().BeTrue(because: result.Message);
+        result.Message.Should().Contain("1 of 3").And.Contain("animation.webp");
+        using var create = JsonDocument.Parse(_handler.Requests[2].Body);
+        create.RootElement.GetProperty("json").GetProperty("images").EnumerateArray()
+            .Select(i => i.GetProperty("index").GetInt32()).Should().Equal(0, 1);
+        create.RootElement.GetProperty("json").GetProperty("title").GetString()
+            .Should().Be("a portrait", "the dragon is not in the post");
+    }
+
+    [Fact]
+    public async Task PostImages_OnlyRefusedFiles_FailsWithTheReasonAndSendsNothing()
+    {
+        var result = await _sut.PostImagesAsync(
+            [new CivitaiImagePost(WriteRefusedAnimation(), null)], "Batch", modelVersionId: null, publish: false);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Contain("animation.webp").And.Contain("animat");
+        _handler.Requests.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task PostImages_MultipleImages_CreatesOneDraft_WithIndexedImages()
     {

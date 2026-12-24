@@ -8,6 +8,7 @@ using SixLabors.ImageSharp.Metadata.Profiles.Icc;
 using SixLabors.ImageSharp.Metadata.Profiles.Iptc;
 using SixLabors.ImageSharp.Metadata.Profiles.Xmp;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Png.Chunks;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -300,6 +301,138 @@ public class ImageMetadataRemovalTests
         var gif = ms.ToArray();
 
         ImagePayloadNormalizer.Prepare(gif, ImagePayloadLimits.CivitAiUpload).Bytes.Should().BeSameAs(gif);
+    }
+
+    private static byte[] Animated(string format, ushort orientation = 1)
+    {
+        using var image = TaggedImage(orientation: orientation);
+        using var second = new Image<Rgba32>(image.Width, image.Height, new Rgba32(200, 10, 10));
+        image.Frames.AddFrame(second.Frames.RootFrame);
+        using var ms = new MemoryStream();
+        if (format == "png") image.SaveAsPng(ms); else image.SaveAsWebp(ms);
+        return ms.ToArray();
+    }
+
+    [Theory]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void CivitAi_Animation_KeepsItsFramesAndLosesItsTags(string format)
+    {
+        var (bytes, note, error) = ImagePayloadNormalizer.Prepare(Animated(format), ImagePayloadLimits.CivitAiUpload);
+
+        error.Should().BeNull();
+        note.Should().BeNull();
+        ContainsSecret(bytes!).Should().BeFalse();
+        using var sent = SixLabors.ImageSharp.Image.Load(bytes!);
+        sent.Frames.Count.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void CivitAi_RotatedAnimation_IsRefusedInsteadOfFlattened(string format)
+    {
+        var (bytes, _, error) = ImagePayloadNormalizer.Prepare(Animated(format, orientation: 6), ImagePayloadLimits.CivitAiUpload);
+
+        bytes.Should().BeNull();
+        error.Should().Contain("animat");
+    }
+
+    [Fact]
+    public void CivitAi_DamagedAnimation_IsRefusedInsteadOfFlattened()
+    {
+        // A size field larger than the file: decoders accept it, the stripper does not.
+        var webp = Animated("webp");
+        BinaryPrimitives.WriteUInt32LittleEndian(webp.AsSpan(4), (uint)webp.Length + 100);
+
+        var (bytes, _, error) = ImagePayloadNormalizer.Prepare(webp, ImagePayloadLimits.CivitAiUpload);
+
+        bytes.Should().BeNull();
+        error.Should().Contain("animat");
+    }
+
+    [Fact]
+    public void CivitAi_AnimationOverTheByteBudget_IsRefusedInsteadOfFlattened()
+    {
+        var webp = Animated("webp");
+
+        var (bytes, _, error) = ImagePayloadNormalizer.Prepare(
+            webp, ImagePayloadLimits.CivitAiUpload with { MaxBytes = ImageMetadataStripper.Strip(webp)!.Length - 1 });
+
+        bytes.Should().BeNull();
+        error.Should().Contain("animat").And.Contain("allowed");
+    }
+
+    [Theory]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void CivitAi_FileOverTheBudgetOnlyBecauseOfItsTags_KeepsItsPixels(string format)
+    {
+        var animation = Animated(format);
+        var stripped = ImageMetadataStripper.Strip(animation)!;
+
+        var (bytes, note, error) = ImagePayloadNormalizer.Prepare(
+            animation, ImagePayloadLimits.CivitAiUpload with { MaxBytes = stripped.Length });
+
+        error.Should().BeNull();
+        note.Should().BeNull();
+        bytes.Should().Equal(stripped);
+    }
+
+    private static byte[] NoisyImage(int width, int height, int noise, Action<Image<Rgba32>, Stream> save)
+    {
+        var random = new Random(7);
+        using var image = new Image<Rgba32>(width, height);
+        image.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height; y++)
+            {
+                var row = rows.GetRowSpan(y);
+                for (var x = 0; x < row.Length; x++)
+                {
+                    var v = (byte)(100 + random.Next(noise));
+                    row[x] = new Rgba32(v, v, v);
+                }
+            }
+        });
+        using var ms = new MemoryStream();
+        save(image, ms);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void CivitAi_16MegapixelRender_FitsAtFullSizeWithLowerJpegQuality()
+    {
+        var png = NoisyImage(4096, 4096, 24, (image, ms) =>
+            image.Save(ms, new PngEncoder { CompressionLevel = PngCompressionLevel.BestSpeed }));
+        ImagePayloadLimits.CivitAiUpload.MaxBytes.Should().BeLessThan(png.Length);
+
+        var (bytes, note, error) = ImagePayloadNormalizer.Prepare(png, ImagePayloadLimits.CivitAiUpload);
+
+        error.Should().BeNull();
+        note.Should().Contain("quality", "the log says how far the quality went down");
+        bytes!.Length.Should().BeLessThanOrEqualTo(ImagePayloadLimits.CivitAiUpload.MaxBytes);
+        var info = SixLabors.ImageSharp.Image.Identify(bytes);
+        info.Width.Should().Be(4096);
+        info.Height.Should().Be(4096);
+    }
+
+    [Fact]
+    public void CivitAi_RotatedPhotoJustUnderTheLimit_StillFitsAfterStraightening()
+    {
+        var photo = NoisyImage(400, 300, 60, (image, ms) =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.Orientation, (ushort)6);
+            image.Metadata.ExifProfile = exif;
+            image.Save(ms, new JpegEncoder { Quality = 80 });
+        });
+
+        var (bytes, _, error) = ImagePayloadNormalizer.Prepare(
+            photo, ImagePayloadLimits.CivitAiUpload with { MaxBytes = photo.Length + 100 });
+
+        error.Should().BeNull();
+        SixLabors.ImageSharp.Image.Identify(bytes!).Width.Should().Be(300);
     }
 
     [Fact]

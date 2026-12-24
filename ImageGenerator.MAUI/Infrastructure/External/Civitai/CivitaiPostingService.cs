@@ -39,7 +39,7 @@ public sealed class CivitaiPostingService(
     // upload_image rejects anything whose *decoded* size passes 10 MiB, so oversize files are
     // re-encoded for the upload only: the file on disk is untouched, and the generation data is
     // unaffected because it rides in the tRPC meta field rather than in the image bytes (see the
-    // class remarks). Budget, quality and "never resize" live with every other outgoing image in
+    // class remarks). Budget, quality steps and "never resize" live with every other outgoing image in
     // ImagePayloadLimits.CivitAiUpload.
     private static readonly ImagePayloadLimits UploadLimits = ImagePayloadLimits.CivitAiUpload;
 
@@ -82,17 +82,30 @@ public sealed class CivitaiPostingService(
         {
             // Upload each image first (same pixels unless it exceeded the size cap or was rotated and
             // had to be re-encoded) and collect the post-image payloads; a single create call then
-            // groups them into one post.
+            // groups them into one post. A file that cannot be prepared is left out and named in the
+            // result, so it does not cost the others their post.
             var imagePayloads = new List<Dictionary<string, object?>>(images.Count);
             var recompressed = 0;
-            for (var index = 0; index < images.Count; index++)
+            var refused = new List<string>();
+            string? imageTitle = null;
+            foreach (var image in images)
             {
-                var (payload, wasRecompressed) = await UploadAndBuildImageAsync(
-                    images[index].FilePath, images[index].Meta, index, modelVersionId,
+                var (payload, wasRecompressed, refusal) = await UploadAndBuildImageAsync(
+                    image.FilePath, image.Meta, imagePayloads.Count, modelVersionId,
                     apiKey, cancellationToken);
+                if (payload is null)
+                {
+                    _logger.LogWarning("CivitAI upload refused {Reason}", refusal);
+                    refused.Add(refusal!);
+                    continue;
+                }
                 imagePayloads.Add(payload);
+                if (string.IsNullOrWhiteSpace(imageTitle)) imageTitle = image.Title;
                 if (wasRecompressed) recompressed++;
             }
+
+            if (imagePayloads.Count == 0)
+                return new CivitaiPostResult(false, null, null, string.Join(" ", refused));
 
             var input = new Dictionary<string, object?>
             {
@@ -103,7 +116,8 @@ public sealed class CivitaiPostingService(
             };
             // Title is optional server-side; an empty one (e.g. a JSON prompt with no usable
             // description) is better omitted than sent as an empty string.
-            if (!string.IsNullOrWhiteSpace(title)) input["title"] = title;
+            var postTitle = string.IsNullOrWhiteSpace(imageTitle) ? title : imageTitle;
+            if (!string.IsNullOrWhiteSpace(postTitle)) input["title"] = postTitle;
             if (modelVersionId is { } postVersionId) input["modelVersionId"] = postVersionId;
 
             var created = await CallTrpcAsync("post.createWithImages", input, apiKey, cancellationToken);
@@ -112,11 +126,13 @@ public sealed class CivitaiPostingService(
 
             _logger.LogInformation(
                 "CivitAI post {Mode} Id={PostId} Images={Count}",
-                publish ? "published" : "drafted", postId, images.Count);
+                publish ? "published" : "drafted", postId, imagePayloads.Count);
             var outcome = publish ? "Posted to CivitAI" : "Created CivitAI draft";
             var note = recompressed == 0
                 ? "."
-                : $" ({recompressed} of {images.Count} re-encoded for the upload).";
+                : $" ({recompressed} of {imagePayloads.Count} re-encoded for the upload).";
+            if (refused.Count > 0)
+                note += $" Left out {refused.Count} of {images.Count}: {string.Join(" ", refused)}";
             return new CivitaiPostResult(true, postId, $"{PostUrlPrefix}{postId}", outcome + note);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -137,8 +153,9 @@ public sealed class CivitaiPostingService(
     /// Uploads one file via MCP upload_image and builds its post.createWithImages image entry
     /// (url=UUID, index, optional width/height/meta/modelVersionId). The modelVersionId rides on
     /// the image AND the post, mirroring the MCP wrapper — this lands the post in the model gallery.
+    /// Image is null, and Refusal says why, for a file that cannot be sent as it is or be fixed.
     /// </summary>
-    private async Task<(Dictionary<string, object?> Image, bool Recompressed)> UploadAndBuildImageAsync(
+    private async Task<(Dictionary<string, object?>? Image, bool Recompressed, string? Refusal)> UploadAndBuildImageAsync(
         string filePath,
         IReadOnlyDictionary<string, object>? meta,
         int index,
@@ -156,7 +173,7 @@ public sealed class CivitaiPostingService(
         var prepared = await ImagePayloadNormalizer.PrepareAsync(bytes, UploadLimits, cancellationToken);
         if (prepared.Bytes is null)
         {
-            throw new CivitaiApiException($"{Path.GetFileName(filePath)}: {prepared.Error}");
+            return (null, false, $"{Path.GetFileName(filePath)}: {prepared.Error}");
         }
 
         var recompressed = prepared.Note is not null;
@@ -188,7 +205,7 @@ public sealed class CivitaiPostingService(
         if (GetInt(upload, "height") is { } height) image["height"] = height;
         if (meta is { Count: > 0 }) image["meta"] = meta;
         if (modelVersionId is { } versionId) image["modelVersionId"] = versionId;
-        return (image, recompressed);
+        return (image, recompressed, null);
     }
 
     public async Task<CivitaiConnectionResult> TestConnectionAsync(CancellationToken cancellationToken = default)

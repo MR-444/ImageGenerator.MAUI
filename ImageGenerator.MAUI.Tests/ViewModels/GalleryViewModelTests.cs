@@ -363,7 +363,8 @@ public class GalleryViewModelTests
         captured.Publish.Should().BeFalse("the Gallery batch always drafts for review");
         captured.Images[0].Meta.Should().NotBeNull();
         captured.Images[0].Meta!["prompt"].Should().Be("a fox");
-        captured.Title.Should().Be("a fox", "title derives from the first image's prompt");
+        captured.Images[0].Title.Should().Be("a fox", "the service titles the post after the first image in it");
+        captured.Title.Should().BeEmpty("only an image that is really posted may name the post");
 
         sut.CivitaiStatusMessage.Should().Be("Created CivitAI draft.");
         sut.LastPostUrl.Should().Be("https://civitai.com/posts/123");
