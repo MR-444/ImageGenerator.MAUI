@@ -64,10 +64,12 @@ public sealed class ComfyUiVramServiceTests
         await act.Should().NotThrowAsync("freeing VRAM is best-effort and must never surface an error");
     }
 
-    [Fact]
-    public async Task TryFreeAsync_InvalidServerUrl_SkipsWithoutRequest()
+    [Theory]
+    [InlineData("not a url")]
+    [InlineData("localhost:8188")]
+    public async Task TryFreeAsync_InvalidServerUrl_SkipsWithoutRequest(string baseUrl)
     {
-        _uiState.Setup(s => s.LoadComfyUiBaseUrl()).Returns("not a url");
+        _uiState.Setup(s => s.LoadComfyUiBaseUrl()).Returns(baseUrl);
         var service = BuildService(() => new HttpResponseMessage(HttpStatusCode.OK));
 
         await service.TryFreeAsync();

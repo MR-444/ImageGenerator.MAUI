@@ -114,6 +114,10 @@
                            Keyboard="Url"
                            SemanticProperties.Description="Base URL of the ComfyUI server"
                            AutomationId="ComfyUiBaseUrlEntry" />
+                    <Label Text="{Binding Settings.ComfyUiBaseUrlError}"
+                           Style="{StaticResource FieldErrorText}"
+                           IsVisible="{Binding Settings.ComfyUiBaseUrlError, Converter={StaticResource NonEmptyStringToBool}}"
+                           AutomationId="ComfyUiBaseUrlErrorLabel" />
 
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,8,0,0">
                         <VerticalStackLayout Grid.Column="0" Spacing="2">
@@ -156,6 +160,10 @@
                            Keyboard="Url"
                            SemanticProperties.Description="Base URL of the local Ollama server"
                            AutomationId="OllamaBaseUrlEntry" />
+                    <Label Text="{Binding Settings.OllamaBaseUrlError}"
+                           Style="{StaticResource FieldErrorText}"
+                           IsVisible="{Binding Settings.OllamaBaseUrlError, Converter={StaticResource NonEmptyStringToBool}}"
+                           AutomationId="OllamaBaseUrlErrorLabel" />
                     <!-- Asks the server which models it has: proves the URL, and fills every page's lists. -->
                     <Button Text="Check server"
                             Command="{Binding Settings.RefreshOllamaModelsCommand}"

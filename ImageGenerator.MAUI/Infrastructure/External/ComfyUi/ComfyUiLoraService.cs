@@ -30,8 +30,8 @@ public sealed class ComfyUiLoraService : IComfyUiLoraService
 
     public async Task<IReadOnlyList<string>> GetLoraNamesAsync(CancellationToken ct = default)
     {
-        var baseUrl = _uiStateStore.LoadComfyUiBaseUrl() ?? ModelConstants.ComfyUi.DefaultBaseUrl;
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
+        var baseUrl = ModelConstants.ComfyUi.ResolveBaseUrl(_uiStateStore.LoadComfyUiBaseUrl());
+        if (!ServerUrl.TryParse(baseUrl, out var baseUri))
             throw new InvalidOperationException($"The ComfyUI server URL '{baseUrl}' is not valid.");
 
         using var client = _httpClientFactory.CreateClient(HttpClientName);

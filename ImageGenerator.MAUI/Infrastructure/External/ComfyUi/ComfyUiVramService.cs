@@ -38,8 +38,8 @@ public sealed class ComfyUiVramService : IComfyUiVramService
     {
         try
         {
-            var baseUrl = _uiStateStore.LoadComfyUiBaseUrl() ?? ModelConstants.ComfyUi.DefaultBaseUrl;
-            if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
+            var baseUrl = ModelConstants.ComfyUi.ResolveBaseUrl(_uiStateStore.LoadComfyUiBaseUrl());
+            if (!ServerUrl.TryParse(baseUrl, out var baseUri))
             {
                 _logger.LogWarning("ComfyUI free skipped: invalid server URL '{BaseUrl}'", baseUrl);
                 return;

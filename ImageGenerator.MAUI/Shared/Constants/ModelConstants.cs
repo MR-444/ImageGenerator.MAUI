@@ -67,6 +67,10 @@ public static class ModelConstants
         // https endpoint is configured per-user via the ComfyUI server setting.
         public const string DefaultBaseUrl = "http://127.0.0.1:8188";
 
+        /// <inheritdoc cref="Ollama.ResolveBaseUrl"/>
+        public static string ResolveBaseUrl(string? baseUrl) =>
+            string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl;
+
         public static bool IsId(string? modelId) =>
             !string.IsNullOrEmpty(modelId)
             && modelId.StartsWith(PrefixSlash, StringComparison.Ordinal);

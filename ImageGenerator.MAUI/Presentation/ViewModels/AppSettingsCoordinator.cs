@@ -90,7 +90,13 @@ public sealed partial class AppSettingsCoordinator(
 
     // Non-secret server setting (first of its kind) — Preferences-backed, not a token store.
     // The ComfyUI generation service re-reads the store per request, so edits apply instantly.
-    [ObservableProperty] private string _comfyUiBaseUrl = ModelConstants.ComfyUi.DefaultBaseUrl;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ComfyUiBaseUrlError))]
+    private string _comfyUiBaseUrl = ModelConstants.ComfyUi.DefaultBaseUrl;
+
+    /// <summary>Shown under the field; null hides it. The value is saved either way, like every
+    /// other field on the page.</summary>
+    public string? ComfyUiBaseUrlError => ServerUrl.Validate(ComfyUiBaseUrl);
 
     partial void OnComfyUiBaseUrlChanged(string value) =>
         _uiStateStore.PersistComfyUiBaseUrl(value);
@@ -137,7 +143,11 @@ public sealed partial class AppSettingsCoordinator(
     // The local Ollama server + model for the AI caption mutator's free "Local" tier. Preferences-backed
     // like the ComfyUI URL; the mutation service re-reads the store per request, so edits apply instantly.
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OllamaBaseUrlError))]
     private string _ollamaBaseUrl = ModelConstants.Ollama.DefaultBaseUrl;
+
+    /// <inheritdoc cref="ComfyUiBaseUrlError"/>
+    public string? OllamaBaseUrlError => ServerUrl.Validate(OllamaBaseUrl);
 
     partial void OnOllamaBaseUrlChanged(string value)
     {
@@ -377,10 +387,12 @@ public sealed partial class AppSettingsCoordinator(
     private async Task LoadOllamaModelsAsync(bool announce)
     {
         if (ollamaModelCatalog is null) return;
+        // A blank field means the default server, here as in every call to a model.
+        var baseUrl = ModelConstants.Ollama.ResolveBaseUrl(OllamaBaseUrl);
         if (announce) OllamaServerStatus = "Checking the Ollama server…";
         try
         {
-            var modelInfos = await ollamaModelCatalog.ListModelInfosAsync(OllamaBaseUrl);
+            var modelInfos = await ollamaModelCatalog.ListModelInfosAsync(baseUrl);
             var models = modelInfos.Select(m => m.Name).ToArray();
             var visionModels = modelInfos
                 .Where(m => m is { SupportsCompletion: true, SupportsVision: true })
@@ -398,7 +410,7 @@ public sealed partial class AppSettingsCoordinator(
 
             OllamaModels.ReplaceAll(models);
             OllamaVisionModels.ReplaceAll(visionModels);
-            _uiStateStore.PersistOllamaModels(OllamaBaseUrl, models, visionModels);
+            _uiStateStore.PersistOllamaModels(baseUrl, models, visionModels);
 
             // A role naming a tag this server no longer has fails at call time, as a 404 nobody would
             // trace back to this card — so drop it. Read from the store, which every row writes through,
@@ -433,15 +445,15 @@ public sealed partial class AppSettingsCoordinator(
             // The host answered; something other than Ollama is listening. Telling the user it could
             // not be reached sends them after a cable, so this case keeps its own sentence and its
             // own log line — and must stay ahead of the transport catch below.
-            _logger.LogWarning(ex, "Configured Ollama URL is not an Ollama endpoint {Url}", OllamaBaseUrl);
-            ReportOllama(NotOllamaSentence(ex), StatusKind.Error, announce);
+            _logger.LogWarning(ex, "Configured Ollama URL is not an Ollama endpoint {Url}", baseUrl);
+            ReportOllama(NotOllamaSentence(ex, baseUrl), StatusKind.Error, announce);
         }
         catch (Exception ex)
         {
             // Nothing has been cleared at this point — ListModelInfosAsync throws before the
             // rebuild below it — so a down server leaves the cached list and the pick intact.
-            _logger.LogWarning(ex, "Couldn't list Ollama models from {Url}", OllamaBaseUrl);
-            ReportOllama($"Couldn't reach Ollama at {OllamaBaseUrl}: {ex.Message}", StatusKind.Error, announce);
+            _logger.LogWarning(ex, "Couldn't list Ollama models from {Url}", baseUrl);
+            ReportOllama($"Couldn't reach Ollama at {baseUrl}: {ex.Message}", StatusKind.Error, announce);
         }
     }
 
@@ -450,13 +462,13 @@ public sealed partial class AppSettingsCoordinator(
     /// like, and name the one mistake that reproduces this exactly: a <c>/v1</c> address is the
     /// OpenAI-compatible API, which answers on every path it knows and 404s the ones it does not.
     /// </summary>
-    private string NotOllamaSentence(OllamaEndpointException ex)
+    private static string NotOllamaSentence(OllamaEndpointException ex, string baseUrl)
     {
         var route = ex.Endpoint.Contains("/api/", StringComparison.Ordinal) ? "/api/tags" : ex.Endpoint;
         var head = ex.Problem is null
-            ? $"{OllamaBaseUrl} answered HTTP {ex.StatusCode} on {route}"
-            : $"{OllamaBaseUrl} answered on {route} but {ex.Problem}";
-        var openAiRoot = OllamaBaseUrl.Contains("/v1", StringComparison.OrdinalIgnoreCase)
+            ? $"{baseUrl} answered HTTP {ex.StatusCode} on {route}"
+            : $"{baseUrl} answered on {route} but {ex.Problem}";
+        var openAiRoot = baseUrl.Contains("/v1", StringComparison.OrdinalIgnoreCase)
             ? " A /v1 address is the OpenAI-compatible API; the model list needs Ollama’s own API at the server root."
             : string.Empty;
         return $"{head} — that is not an Ollama server, so restarting or installing models there will not help. "

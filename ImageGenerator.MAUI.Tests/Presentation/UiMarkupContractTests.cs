@@ -266,6 +266,21 @@ public class UiMarkupContractTests
             .And.Contain("AutomationId=\"UseSageAttentionSwitch\"");
     }
 
+    [Theory]
+    [InlineData("ComfyUi")]
+    [InlineData("Ollama")]
+    public void SettingsPage_ServerUrlError_IsShownDirectlyUnderItsField(string server)
+    {
+        var entry = XDocument.Parse(Markup("SettingsPage.xaml"))
+            .Descendants()
+            .Single(element => (string?)element.Attribute("AutomationId") == $"{server}BaseUrlEntry");
+
+        var below = entry.ElementsAfterSelf().First();
+
+        ((string?)below.Attribute("Text")).Should().Be($"{{Binding Settings.{server}BaseUrlError}}");
+        ((string?)below.Attribute("IsVisible")).Should().Contain($"Settings.{server}BaseUrlError");
+    }
+
     [Fact]
     public void MainPage_Krea2LoraControls_AreBoundAndAutomatable()
     {
