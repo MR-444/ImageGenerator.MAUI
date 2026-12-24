@@ -239,7 +239,7 @@ public class UiMarkupContractTests
     {
         var canvas = XDocument.Parse(Markup("IdeogramStructureEditorPage.xaml")).Descendants()
             .Single(e => e.Name.LocalName == "GraphicsView");
-        var area = canvas.Parent!;
+        var area = canvas.Ancestors().First(e => e.Attribute("SizeChanged") is not null);
 
         ((string?)area.Attribute("SizeChanged")).Should().Be("OnCanvasStageSizeChanged");
         ((string?)area.Attribute("HorizontalOptions")).Should().Be("Fill",

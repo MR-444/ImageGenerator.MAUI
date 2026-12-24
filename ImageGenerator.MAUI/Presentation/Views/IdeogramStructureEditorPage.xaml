@@ -15,6 +15,7 @@
         <ResourceDictionary>
             <converters:ResolutionAspectRatioConverter x:Key="ResolutionAspectRatio" />
             <converters:BoolToChevronConverter x:Key="BoolToChevron" />
+            <converters:ShellPreviewConverter x:Key="ShellPreview" />
         </ResourceDictionary>
     </ContentPage.Resources>
 
@@ -353,7 +354,7 @@
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                             <Label Text="Canvas stage" Style="{StaticResource CardTitle}" />
-                            <Label Text="Layout grid: 1000 × 1000" Style="{StaticResource HelperText}" />
+                            <Label Text="{Binding CanvasNote}" Style="{StaticResource HelperText}" />
                         </VerticalStackLayout>
                         <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
                             <Label Text="{Binding ResolutionPickerTitle}" Style="{StaticResource FieldLabel}" />
@@ -370,22 +371,46 @@
                           HorizontalOptions="Fill" VerticalOptions="Fill"
                           IsClippedToBounds="True"
                           SizeChanged="OnCanvasStageSizeChanged">
-                        <GraphicsView x:Name="StructureCanvas"
-                                      WidthRequest="{Binding CanvasWidthRequest}"
-                                      HeightRequest="{Binding CanvasHeightRequest}"
-                                      HorizontalOptions="Center"
-                                      VerticalOptions="Center"
-                                      StartInteraction="OnCanvasStartInteraction"
-                                      DragInteraction="OnCanvasDragInteraction"
-                                      EndInteraction="OnCanvasEndInteraction"
-                                      CancelInteraction="OnCanvasCancelInteraction"
-                                      AutomationId="EditorCanvas" />
+                        <!-- Paper, picture, boxes. The paper is light in both themes, like an artboard. -->
+                        <Grid WidthRequest="{Binding CanvasWidthRequest}"
+                              HeightRequest="{Binding CanvasHeightRequest}"
+                              HorizontalOptions="Center"
+                              VerticalOptions="Center"
+                              BackgroundColor="#FAFAFA">
+                            <!-- Fill, because the canvas already has the picture's shape. -->
+                            <Image Source="{Binding PicturePath, Converter={StaticResource ShellPreview}}"
+                                   Opacity="{Binding PictureOpacity}"
+                                   IsVisible="{Binding HasPicture}"
+                                   Aspect="Fill"
+                                   InputTransparent="True"
+                                   AutomationId="EditorPicture" />
+                            <GraphicsView x:Name="StructureCanvas"
+                                          StartInteraction="OnCanvasStartInteraction"
+                                          DragInteraction="OnCanvasDragInteraction"
+                                          EndInteraction="OnCanvasEndInteraction"
+                                          CancelInteraction="OnCanvasCancelInteraction"
+                                          AutomationId="EditorCanvas" />
+                        </Grid>
                     </Grid>
 
-                    <Label Grid.Row="2"
-                           Text="Drag boxes to move them; drag red handles to resize."
-                           Style="{StaticResource HelperText}"
-                           HorizontalOptions="Center" />
+                    <VerticalStackLayout Grid.Row="2" Spacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12"
+                              IsVisible="{Binding HasPicture}">
+                            <Label Text="Picture opacity" Style="{StaticResource FieldLabel}" VerticalOptions="Center" />
+                            <Slider Grid.Column="1" Minimum="0" Maximum="1"
+                                    Value="{Binding PictureOpacity}"
+                                    VerticalOptions="Center"
+                                    SemanticProperties.Description="Picture opacity"
+                                    AutomationId="EditorPictureOpacity" />
+                            <Button Grid.Column="2" Text="Remove picture"
+                                    Command="{Binding RemovePictureCommand}"
+                                    Style="{StaticResource SecondaryButton}"
+                                    AutomationId="EditorRemovePictureButton" />
+                        </Grid>
+                        <Label Text="Drag boxes to move them; drag red handles to resize."
+                               Style="{StaticResource HelperText}"
+                               HorizontalOptions="Center" />
+                    </VerticalStackLayout>
                 </Grid>
             </Border>
 

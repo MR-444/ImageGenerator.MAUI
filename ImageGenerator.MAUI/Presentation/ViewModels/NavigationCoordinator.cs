@@ -7,6 +7,9 @@ using ImageGenerationParameters = ImageGenerator.MAUI.Core.Domain.Entities.Image
 
 namespace ImageGenerator.MAUI.Presentation.ViewModels;
 
+/// <summary>A saved picture for the structure editor's canvas, with its size in pixels.</summary>
+public sealed record EditorPicture(string Path, int Width, int Height);
+
 /// <summary>
 /// The generator's routes to the companion pages (mutation engine, prompt builder, structure
 /// editor) and the hand-off slots those pages read once on appearing. Created and held by
@@ -47,6 +50,9 @@ public sealed partial class NavigationCoordinator
 
     /// <summary>Hand-off from the Gallery's breed action to the mutation page, read once.</summary>
     public IReadOnlyList<V4JsonPrompt>? PendingBreedSet { get; set; }
+
+    /// <summary>Hand-off from a gallery image to the structure editor, read once on its appearance.</summary>
+    public EditorPicture? PendingEditorPicture { get; set; }
 
     /// <summary>
     /// Seeds the mutation page from the prompt box. A non-structured prompt leaves
@@ -93,15 +99,53 @@ public sealed partial class NavigationCoordinator
     private Task OpenIdeaToPromptAsync() => NavigateAsync("idea-to-prompt", "the prompt builder");
 
     [RelayCommand]
-    private Task OpenIdeogramEditorAsync() => NavigateAsync(BuildEditorRoute(), "the structure editor");
+    private Task OpenIdeogramEditorAsync()
+    {
+        PendingEditorPicture = null;
+        return NavigateAsync(BuildEditorRoute(Parameters.Prompt), "the structure editor");
+    }
 
     /// <summary>
-    /// The editor route, carrying the prompt and the output shape. On ComfyUI the shape lives in
+    /// "Edit structure" on a saved image: opens the editor with the image's caption and the picture
+    /// behind the boxes. The prompt box keeps its content until the editor's Apply.
+    /// </summary>
+    public async Task EditStructureOfImageAsync(string? filePath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(filePath)) return;
+
+        try
+        {
+            var meta = await _galleryService.ReadMetadataAsync(filePath, ct);
+            if (meta is null || !meta.TryGetValue("Prompt", out var prompt)
+                || !V4JsonPromptSerializer.IsGenerationCaption(prompt))
+            {
+                _setStatus("This image has no structured caption to edit.", StatusKind.Warning);
+                return;
+            }
+
+            if (await _galleryService.ReadSizeAsync(filePath, ct) is not { Width: > 0, Height: > 0 } size)
+            {
+                _setStatus("Couldn't read this image.", StatusKind.Error);
+                return;
+            }
+
+            PendingEditorPicture = new EditorPicture(filePath, size.Width, size.Height);
+            await NavigateAsync(BuildEditorRoute(prompt), "the structure editor");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Edit structure failed for {Path}", filePath);
+            _setStatus("Couldn't load this image's caption. See app.log for details.", StatusKind.Error);
+        }
+    }
+
+    /// <summary>
+    /// The editor route, carrying a caption and the output shape. On ComfyUI the shape lives in
     /// Parameters.AspectRatio (a ResolutionSelector combo string), elsewhere in Resolution.
     /// </summary>
-    internal string BuildEditorRoute()
+    internal string BuildEditorRoute(string caption)
     {
-        var json = Uri.EscapeDataString(Parameters.Prompt);
+        var json = Uri.EscapeDataString(caption);
         var shape = ModelConstants.ComfyUi.IsId(Parameters.Model)
             ? Parameters.AspectRatio
             : Parameters.Resolution;

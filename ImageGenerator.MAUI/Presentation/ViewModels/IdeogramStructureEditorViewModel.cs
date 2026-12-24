@@ -97,9 +97,13 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     // undone by hand does not count as unsaved.
     private string _savedContent = string.Empty;
 
-    // The prompt box holds something this editor did not take over completely: plain text, broken
-    // JSON, an edit caption, or a caption with fields it does not know. Apply would lose the rest.
-    private bool _promptNotFullyLoaded;
+    private const string NotFullyLoaded = "The editor could not load everything in the prompt box.";
+    private const string OtherPrompt = "The prompt box holds a different prompt, not this picture's caption.";
+
+    // Why Apply must ask first: the prompt box holds something this editor did not take over
+    // completely (plain text, broken JSON, an edit caption, unknown fields) or did not load at all.
+    // Null when Apply loses nothing.
+    private string? _whyApplyAsks;
 
     private bool HasChangedContent => Content() != _savedContent;
 
@@ -276,6 +280,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     public IReadOnlyList<string> ResolutionOptions { get; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanvasNote))]
     private string _selectedResolution = IdeogramV4Descriptor.AutoResolution;
 
     [ObservableProperty]
@@ -323,14 +328,75 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
 
     private void UpdateCanvasRequest()
     {
-        var parsed = IsAspectRatioMode
-            ? CanvasCoordinateMapper.TryParseAspectRatioLabel(SelectedResolution, out var width, out var height)
-            : CanvasCoordinateMapper.TryParseResolution(SelectedResolution, out width, out height);
+        // A picture keeps its own shape whatever the picker says: the boxes were placed on it.
         // "Auto" (Ideogram picks the AR itself) or anything unparseable -> square preview.
-        var aspectRatio = parsed ? (double)width / height : 1;
+        var aspectRatio = PictureRatio ?? PickedRatio ?? 1;
         var canvasHeight = Math.Min(_stageHeight, _stageWidth / aspectRatio);
         CanvasWidthRequest = canvasHeight * aspectRatio;
         CanvasHeightRequest = canvasHeight;
+    }
+
+    private double? PickedRatio =>
+        (IsAspectRatioMode
+            ? CanvasCoordinateMapper.TryParseAspectRatioLabel(SelectedResolution, out var width, out var height)
+            : CanvasCoordinateMapper.TryParseResolution(SelectedResolution, out width, out height))
+            ? (double)width / height
+            : null;
+
+    // --- Picture behind the boxes ------------------------------------------------------------
+
+    /// <summary>The saved image shown under the boxes; null for an empty canvas.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPicture), nameof(PicturePath), nameof(CanvasNote))]
+    private EditorPicture? _picture;
+
+    public bool HasPicture => Picture is not null;
+    public string? PicturePath => Picture?.Path;
+
+    /// <summary>0 hides the picture, 1 shows it in full strength.</summary>
+    [ObservableProperty]
+    private double _pictureOpacity = 0.7;
+
+    private double? PictureRatio => Picture is { } p ? (double)p.Width / p.Height : null;
+
+    /// <summary>What gives the canvas its shape, and whether the next render will have another one.</summary>
+    public string CanvasNote
+    {
+        get
+        {
+            if (Picture is not { } p) return $"Layout grid: {V4JsonPrompt.CanvasSize} × {V4JsonPrompt.CanvasSize}";
+            var note = $"Shape of the picture: {p.Width} × {p.Height}";
+            // Sizes are rounded to the model's pixel grid, so the same ratio differs by a little.
+            return PickedRatio is { } picked && Math.Abs(picked / PictureRatio!.Value - 1) > 0.03
+                ? note + ". New images get the shape picked on the right."
+                : note;
+        }
+    }
+
+    partial void OnPictureChanged(EditorPicture? value)
+    {
+        UpdateCanvasRequest();
+        CanvasInvalidated?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RemovePicture() => Picture = null;
+
+    /// <summary>
+    /// Takes the gallery's hand-off, if there is one. Call after <see cref="LoadFromJson"/>, which
+    /// then got the picture's caption instead of the prompt box.
+    /// </summary>
+    public void TakePendingPicture(string? caption)
+    {
+        if (_generator?.Navigation.PendingEditorPicture is not { } picture) return;
+        _generator.Navigation.PendingEditorPicture = null;
+
+        Picture = picture;
+        var prompt = _generator.Parameters.Prompt;
+        if (string.IsNullOrWhiteSpace(prompt))
+            _whyApplyAsks = null;
+        else if (prompt.Trim() != caption?.Trim())
+            _whyApplyAsks = OtherPrompt;
     }
 
     /// <summary>
@@ -498,7 +564,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             var model = V4JsonPromptSerializer.Deserialize(json);
             if (!V4JsonPromptSerializer.IsGenerationCaption(json))
             {
-                _promptNotFullyLoaded = true;
+                _whyApplyAsks = NotFullyLoaded;
                 SetStatus(
                     (InstructionCaption.LooksLikeInstructionCaption(json)
                         ? "The prompt box holds an edit caption, which this editor cannot show."
@@ -526,8 +592,8 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
                 Elements.Add(ElementItemViewModel.FromElement(element));
 
             SelectedElement = Elements.FirstOrDefault();
-            _promptNotFullyLoaded = !V4JsonPromptSerializer.HoldsAllOf(json, BuildModel());
-            if (_promptNotFullyLoaded)
+            _whyApplyAsks = V4JsonPromptSerializer.HoldsAllOf(json, BuildModel()) ? null : NotFullyLoaded;
+            if (_whyApplyAsks is not null)
                 SetStatus($"Loaded {Elements.Count} element(s), but the prompt holds content this editor cannot keep. "
                           + "Apply asks before it replaces it.", StatusKind.Warning);
             else
@@ -535,7 +601,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         }
         catch (V4JsonPromptParseException ex)
         {
-            _promptNotFullyLoaded = true;
+            _whyApplyAsks = NotFullyLoaded;
             _logger.LogInformation(ex, "IdeogramStructureEditorVM.{Op}: prompt box content not parseable, starting fresh", "LoadFromJson");
             SetStatus("Prompt box content isn't a structured prompt — starting fresh. Apply asks before it replaces it.", StatusKind.Warning);
         }
@@ -739,9 +805,8 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         var model = BuildModel();
         if (!ReportValidation(model)) return;
 
-        if (_promptNotFullyLoaded && !await ConfirmAsync("Replace the current prompt?",
-                "The editor could not load everything in the prompt box. "
-                + "Apply replaces all of it with the caption built here.", "Replace", "Cancel"))
+        if (_whyApplyAsks is { } reason && !await ConfirmAsync("Replace the current prompt?",
+                reason + " Apply replaces all of it with the caption built here.", "Replace", "Cancel"))
             return;
 
         // Asked before the prompt is written, so "Keep editing" leaves the prompt as it was.
@@ -752,7 +817,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
 
         ClearEnrichPreview();
         ApplyToGenerator(V4JsonPromptSerializer.Serialize(model));
-        _promptNotFullyLoaded = false;
+        _whyApplyAsks = null;
         MarkSaved();
         await NavigateAsync("..", "Apply", "Couldn't return to the generator");
     }

@@ -116,6 +116,21 @@ public sealed class GalleryService : IGalleryService
         return ParseLines(raw);
     }
 
+    public async Task<(int Width, int Height)?> ReadSizeAsync(string filePath, CancellationToken ct = default)
+    {
+        if (!File.Exists(filePath)) return null;
+
+        try
+        {
+            var info = await SixLabors.ImageSharp.Image.IdentifyAsync(filePath, ct);
+            return (info.Width, info.Height);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     private static string? ExtractCommentText(ImageInfo info, string extension)
     {
         if (string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase))

@@ -12,4 +12,8 @@ public interface IGalleryService
     // (PNG: "Comment" text chunk; JPG/WebP: EXIF UserComment). Returns null when the
     // file has no recoverable metadata or can't be opened.
     Task<IReadOnlyDictionary<string, string>?> ReadMetadataAsync(string filePath, CancellationToken ct = default);
+
+    // Pixel size from the file's header, without decoding the picture. Null when the file
+    // is missing or not a readable image.
+    Task<(int Width, int Height)?> ReadSizeAsync(string filePath, CancellationToken ct = default);
 }

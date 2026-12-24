@@ -75,6 +75,44 @@ public class NavigationCoordinatorTests
     }
 
     [Fact]
+    public async Task EditStructureOfImage_HandsOverCaptionAndPicture_AndLeavesThePromptAlone()
+    {
+        _parameters.Prompt = "my prompt";
+        _gallery.Setup(g => g.ReadMetadataAsync("a.png", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { ["Prompt"] = StructuredPrompt });
+        _gallery.Setup(g => g.ReadSizeAsync("a.png", It.IsAny<CancellationToken>())).ReturnsAsync((832, 1248));
+        var sut = Create();
+
+        await sut.EditStructureOfImageAsync("a.png");
+
+        _routes.Should().ContainSingle().Which.Should().Contain(Uri.EscapeDataString(StructuredPrompt));
+        sut.PendingEditorPicture.Should().Be(new EditorPicture("a.png", 832, 1248));
+        _parameters.Prompt.Should().Be("my prompt", "only the editor's Apply replaces it");
+
+        await sut.OpenIdeogramEditorCommand.ExecuteAsync(null);
+        sut.PendingEditorPicture.Should().BeNull("the prompt box has no picture");
+    }
+
+    [Theory]
+    [InlineData("just words", true)]
+    [InlineData("{\"instruction_caption\":{}}", true)]
+    [InlineData(StructuredPrompt, false)]
+    public async Task EditStructureOfImage_WithoutCaptionOrReadablePicture_SaysSoAndStays(string prompt, bool readable)
+    {
+        _gallery.Setup(g => g.ReadMetadataAsync("a.png", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { ["Prompt"] = prompt });
+        _gallery.Setup(g => g.ReadSizeAsync("a.png", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(readable ? (10, 10) : null);
+        var sut = Create();
+
+        await sut.EditStructureOfImageAsync("a.png");
+
+        _routes.Should().BeEmpty();
+        sut.PendingEditorPicture.Should().BeNull();
+        _status.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task NavigationFailure_IsReportedOnTheStatusLine()
     {
         var sut = Create(_ => throw new InvalidOperationException("no shell"));

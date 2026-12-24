@@ -19,6 +19,7 @@ namespace ImageGenerator.MAUI.Presentation.Views;
 [QueryProperty(nameof(AddInputPath), "addInput")]
 [QueryProperty(nameof(RemixFromPath), "remixFrom")]
 [QueryProperty(nameof(MutateFromPath), "mutateFrom")]
+[QueryProperty(nameof(StructureFromPath), "structureFrom")]
 public partial class MainPage
 {
     private readonly GeneratorViewModel _viewModel;
@@ -61,7 +62,35 @@ public partial class MainPage
         set
         {
             if (string.IsNullOrEmpty(value)) return;
-            _ = _viewModel.Navigation.MutateFromImageAsync(value);
+            AfterThisNavigation(() => _viewModel.Navigation.MutateFromImageAsync(value));
+        }
+    }
+
+    /// <summary>
+    /// Set by Shell when the user hits "Edit structure" on the gallery detail page.
+    /// </summary>
+    public string? StructureFromPath
+    {
+        set
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            AfterThisNavigation(() => _viewModel.Navigation.EditStructureOfImageAsync(value));
+        }
+    }
+
+    // Shell sets the properties above while it is still navigating here. A page pushed at that moment
+    // collides with the removal of pages that were open above this one, and is lost.
+    private void AfterThisNavigation(Func<Task> open)
+    {
+        var shell = Shell.Current;
+        shell.Navigated += OnNavigated;
+
+        void OnNavigated(object? sender, ShellNavigatedEventArgs e)
+        {
+            shell.Navigated -= OnNavigated;
+            // Dispatched, because Shell updates its own location only after this event. The
+            // coordinator reports its failures itself.
+            Dispatcher.Dispatch(() => _ = open());
         }
     }
 

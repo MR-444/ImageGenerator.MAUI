@@ -95,6 +95,11 @@
                             Style="{StaticResource SecondaryButton}"
                             Margin="0,0,8,6"
                             AutomationId="DetailMutateFromImageButton" />
+                    <Button Text="Edit structure"
+                            Command="{Binding EditStructureCommand}"
+                            Style="{StaticResource SecondaryButton}"
+                            Margin="0,0,8,6"
+                            AutomationId="DetailEditStructureButton" />
                     <Button Text="Save style"
                             Clicked="OnSaveStyleClicked"
                             Style="{StaticResource SecondaryButton}"

@@ -7,15 +7,19 @@ public sealed record CanvasBox(int[] Bbox, string Label, bool IsText, bool IsSel
 /// Render-only spatial view of the structured prompt: it draws, and nothing else. Taps, drag-move
 /// and corner-resize are handled by the structure editor's view model. Pulls boxes lazily through
 /// <see cref="BoxesProvider"/> on every draw, so callers only need GraphicsView.Invalidate().
-/// Fixed colors instead of theme resources: the canvas mimics a paper artboard, which reads
-/// fine in both light and dark app themes.
+/// The page puts the paper and the optional picture underneath. Fixed colors instead of theme
+/// resources: the paper is light in both app themes.
 /// </summary>
 public sealed class IdeogramCanvasDrawable : IDrawable
 {
     public Func<IReadOnlyList<CanvasBox>>? BoxesProvider { get; set; }
 
-    private static readonly Color CanvasFill = Color.FromArgb("#FAFAFA");
+    /// <summary>True while a picture lies underneath: a fainter grid, and labels on a light plate.</summary>
+    public Func<bool>? HasPicture { get; set; }
+
     private static readonly Color GridLine = Color.FromArgb("#E0E0E0");
+    private static readonly Color GridLineOnPicture = Color.FromArgb("#59E0E0E0");
+    private static readonly Color LabelPlate = Color.FromArgb("#D9FFFFFF");
     private static readonly Color Frame = Color.FromArgb("#9E9E9E");
     private static readonly Color ObjStroke = Color.FromArgb("#1E88E5");
     private static readonly Color ObjFill = Color.FromArgb("#221E88E5");
@@ -38,10 +42,9 @@ public sealed class IdeogramCanvasDrawable : IDrawable
         var height = dirtyRect.Height;
         if (width <= 0 || height <= 0) return;
 
-        canvas.FillColor = CanvasFill;
-        canvas.FillRectangle(0, 0, width, height);
+        var onPicture = HasPicture?.Invoke() ?? false;
 
-        canvas.StrokeColor = GridLine;
+        canvas.StrokeColor = onPicture ? GridLineOnPicture : GridLine;
         canvas.StrokeSize = 1;
         for (var i = 1; i < GridDivisions; i++)
         {
@@ -74,6 +77,12 @@ public sealed class IdeogramCanvasDrawable : IDrawable
             if (box.IsSelected) DrawResizeHandles(canvas, rect);
 
             var label = box.Label.Length > MaxLabelLength ? box.Label[..MaxLabelLength] + "…" : box.Label;
+            if (onPicture)
+            {
+                var textWidth = canvas.GetStringSize(label, Microsoft.Maui.Graphics.Font.Default, 11).Width;
+                canvas.FillColor = LabelPlate;
+                canvas.FillRectangle(rect.X + 2, rect.Y + 2, Math.Min(textWidth + 6, Math.Max(rect.Width - 4, 12)), 16);
+            }
             canvas.FontColor = box.IsSelected ? SelectedStroke : LabelColor;
             canvas.DrawString(label, rect.X + 4, rect.Y + 2, Math.Max(rect.Width - 8, 10), 16,
                 HorizontalAlignment.Left, VerticalAlignment.Top);

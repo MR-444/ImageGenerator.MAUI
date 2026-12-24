@@ -168,6 +168,21 @@ public class GalleryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadSizeAsync_ReadsTheHeader_AndIsNullForAnythingElse()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var image = Path.Combine(_tempDir, "wide.png");
+        using (var picture = new Image<Rgba32>(30, 20)) await picture.SaveAsync(image, new PngEncoder());
+        var text = Path.Combine(_tempDir, "broken.png");
+        await File.WriteAllTextAsync(text, "not an image");
+        var sut = new GalleryService(_tempDir);
+
+        (await sut.ReadSizeAsync(image)).Should().Be((30, 20));
+        (await sut.ReadSizeAsync(text)).Should().BeNull();
+        (await sut.ReadSizeAsync(Path.Combine(_tempDir, "missing.png"))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task ReadMetadataAsync_NonExistentFile_ReturnsNull()
     {
         var sut = new GalleryService(_tempDir);

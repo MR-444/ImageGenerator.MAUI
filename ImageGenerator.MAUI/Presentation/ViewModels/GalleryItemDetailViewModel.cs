@@ -195,6 +195,34 @@ public partial class GalleryItemDetailViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private async Task EditStructureAsync()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(FilePath)) return;
+
+            // Refused here, not on MainPage, where the message would appear on a page the user
+            // did not ask for.
+            var meta = await _galleryService.ReadMetadataAsync(FilePath);
+            if (meta is null || !meta.TryGetValue("Prompt", out var prompt)
+                || !V4JsonPromptSerializer.IsGenerationCaption(prompt))
+            {
+                _ = FlashAsync("This image has no structured caption to edit.", 4000, isError: true);
+                return;
+            }
+
+            // MainPage opens the editor, so Back and Apply lead to the generator. Single-use
+            // parameters for the same reason as Remix.
+            await Shell.Current.GoToAsync("//MainPage",
+                new ShellNavigationQueryParameters { ["structureFrom"] = FilePath });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "GalleryItemDetailVM.{Op}", "EditStructure");
+        }
+    }
+
     /// <summary>
     /// Capture this image's structured-caption style block as a named <see cref="StyleFragment"/> in the
     /// mutation library, so the deterministic engine can re-use a look the AI invented. The name is

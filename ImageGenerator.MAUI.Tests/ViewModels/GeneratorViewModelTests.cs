@@ -2266,6 +2266,70 @@ public partial class GeneratorViewModelTests
         _viewModel.Parameters.Prompt.Should().Contain("A poster");
     }
 
+    private IdeogramStructureEditorViewModel OpenEditorOnPicture(int width, int height)
+    {
+        const string caption = "{\"high_level_description\":\"a\",\"compositional_deconstruction\":{\"background\":\"b\",\"elements\":[]}}";
+        var editor = CreateEditor();
+        _viewModel.Navigation.PendingEditorPicture = new EditorPicture("a.png", width, height);
+        editor.LoadFromJson(caption);
+        editor.TakePendingPicture(caption);
+        return editor;
+    }
+
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("2880x1440")]
+    public void EditorCanvas_HasThePicturesShape_WhateverThePickerSays(string picked)
+    {
+        SelectIdeogramTurbo();
+        var editor = OpenEditorOnPicture(800, 1200);
+        _viewModel.Navigation.PendingEditorPicture.Should().BeNull("the hand-off is read once");
+
+        editor.SetCanvasStageSize(900, 600);
+        editor.SelectedResolution = picked;
+
+        editor.CanvasWidthRequest.Should().BeApproximately(400, 0.001);
+        editor.CanvasHeightRequest.Should().BeApproximately(600, 0.001);
+        editor.CanvasNote.Should().Contain("800 × 1200");
+        editor.CanvasNote.Contains("New images").Should().Be(picked != "Auto", "only a pick of another shape is worth a note");
+        editor.HasUnsavedEdits.Should().BeFalse();
+
+        editor.RemovePictureCommand.Execute(null);
+        (editor.CanvasWidthRequest / editor.CanvasHeightRequest).Should()
+            .BeApproximately(picked == "Auto" ? 1 : 2, 0.001, "without a picture the picker decides again");
+    }
+
+    [Fact]
+    public void EditorCanvas_HasThePicturesShape_InAspectRatioMode()
+    {
+        SelectComfyWorkflow();
+        var editor = OpenEditorOnPicture(1200, 800);
+
+        editor.SetCanvasStageSize(900, 900);
+
+        editor.IsAspectRatioMode.Should().BeTrue();
+        editor.CanvasWidthRequest.Should().BeApproximately(900, 0.001);
+        editor.CanvasHeightRequest.Should().BeApproximately(600, 0.001);
+    }
+
+    [Theory]
+    [InlineData("my own prompt", 1)]
+    [InlineData("", 0)]
+    [InlineData("{\"high_level_description\":\"a\",\"compositional_deconstruction\":{\"background\":\"b\",\"elements\":[]}}", 0)]
+    public async Task EditorApply_FromAPicture_AsksBeforeItReplacesAnotherPrompt(string prompt, int questions)
+    {
+        SelectIdeogramTurbo();
+        _viewModel.Parameters.Prompt = prompt;
+        var editor = OpenEditorOnPicture(800, 1200);
+        var asked = 0;
+        editor.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(false); };
+
+        await editor.ApplyCommand.ExecuteAsync(null);
+
+        asked.Should().Be(questions);
+        if (questions > 0) _viewModel.Parameters.Prompt.Should().Be(prompt);
+    }
+
     [Fact]
     public async Task EditorApply_WithAnOpenEnrichPreview_AsksBeforeItWrites()
     {
@@ -2407,7 +2471,7 @@ public partial class GeneratorViewModelTests
         SelectComfyWorkflow();
         _viewModel.Parameters.AspectRatio = "3:4 (Portrait Standard)";
 
-        _viewModel.Navigation.BuildEditorRoute().Should().Contain(
+        _viewModel.Navigation.BuildEditorRoute("{}").Should().Contain(
             $"resolution={Uri.EscapeDataString("3:4 (Portrait Standard)")}");
     }
 
@@ -2417,7 +2481,7 @@ public partial class GeneratorViewModelTests
         SelectIdeogramTurbo();
         _viewModel.Parameters.Resolution = "1440x2880";
 
-        _viewModel.Navigation.BuildEditorRoute().Should().Contain("resolution=1440x2880");
+        _viewModel.Navigation.BuildEditorRoute("{}").Should().Contain("resolution=1440x2880");
     }
 
     // --- Live job progress (ComfyUI ws → job card) ------------------------------------------

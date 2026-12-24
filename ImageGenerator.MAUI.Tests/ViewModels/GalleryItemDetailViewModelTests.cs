@@ -59,6 +59,20 @@ public class GalleryItemDetailViewModelTests
     }
 
     [Fact]
+    public async Task EditStructure_PlainPrompt_IsRefusedOnThisPage()
+    {
+        var sut = CreateSut();
+        sut.FilePath = @"C:\fake\plain.png";
+        _galleryService.Setup(s => s.ReadMetadataAsync(sut.FilePath, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { ["Prompt"] = "a cat" });
+
+        await sut.EditStructureCommand.ExecuteAsync(null);
+
+        sut.FlashMessage.Should().Contain("no structured caption");
+        sut.IsFlashError.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task LoadAsync_NoMetadata_SetsFriendlyText()
     {
         var sut = CreateSut();

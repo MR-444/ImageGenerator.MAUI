@@ -8,8 +8,8 @@ Before each phase is committed: the full test suite passes, and an OpenCodeRevie
 | Phase | Content | Status |
 |---|---|---|
 | 1 | Repairs + safe package updates | done 2026-12-24 |
-| 2 | Background image behind the boxes (gallery first) | in progress |
-| 3 | Better drawing | open |
+| 2 | Background image behind the boxes (gallery first) | done 2026-12-24; input / local image parked |
+| 3 | Better drawing | in progress |
 | 4 | MOSS-Image as a second format | open |
 | ~~5~~ | ~~Krea-2 BBOX~~ | dropped 2026-12-24: the krea2-turbo-bbox finetune is not used |
 
@@ -149,12 +149,23 @@ Result (2026-12-24, full suite of 2,163 tests green, checked in the running app)
 
 ## Phase 2: background image
 
-- Gallery first: open a gallery image in the editor with its saved caption, the picture under the
-  boxes. Caption and boxes already match the picture.
-- Then the img2img input image.
-- Opacity slider for the picture.
-- The canvas always takes the picture's aspect ratio, also when the picker is on Auto.
+- [x] **Gallery image.** "Edit structure" on a gallery image opens the editor with the image's saved
+      caption and the picture under the boxes. An image without a structured caption is refused there.
+- [x] **Opacity slider** for the picture, and a button to remove it.
+- [x] **Canvas shape.** The canvas always takes the picture's aspect ratio, also when the picker is on
+      Auto. A note says so when the picker would give new images another shape.
+- [ ] Parked for later: the img2img input image, or any local image file, as the picture.
 - Not for the edit workflows (no bbox in `instruction_caption`).
+
+Result:
+
+- The way leads over the main page, like "Mutate from this", so Back and Apply end at the generator.
+- The main page opens the editor only after Shell has finished the jump. During the jump, a new editor
+  collided with the removal of one that was still open: the old page stayed visible without its leave
+  question. "Mutate from this" uses the same rule.
+- The prompt box stays as it is until Apply. Apply asks first when it holds a different prompt.
+- The picture is the Windows preview (about 1024 px on the long side), as on the image's detail page.
+- With a picture the workspace keeps a larger minimum height (wide 440, medium 650, narrow 1100).
 
 ## Phase 3: better drawing
 

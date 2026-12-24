@@ -33,7 +33,11 @@ public partial class IdeogramStructureEditorPage
 
         // The drawable pulls boxes lazily on every draw, so the VM only has to say
         // "something changed" and the page maps that to an Invalidate().
-        StructureCanvas.Drawable = new IdeogramCanvasDrawable { BoxesProvider = viewModel.BuildCanvasBoxes };
+        StructureCanvas.Drawable = new IdeogramCanvasDrawable
+        {
+            BoxesProvider = viewModel.BuildCanvasBoxes,
+            HasPicture = () => viewModel.HasPicture
+        };
         viewModel.CanvasInvalidated += () => StructureCanvas.Invalidate();
     }
 
@@ -72,6 +76,8 @@ public partial class IdeogramStructureEditorPage
         {
             _viewModel.SetIncomingResolution(_pendingResolution);
             _viewModel.LoadFromJson(_pendingJson);
+            _viewModel.TakePendingPicture(_pendingJson);
+            UpdateWorkspaceLayout();
         }
         catch (Exception ex)
         {
@@ -194,7 +200,9 @@ public partial class IdeogramStructureEditorPage
         if (sender is VisualElement stage) _viewModel.SetCanvasStageSize(stage.Width, stage.Height);
     }
 
-    private void OnWorkspaceSizeChanged(object? sender, EventArgs e)
+    private void OnWorkspaceSizeChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();
+
+    private void UpdateWorkspaceLayout()
     {
         var width = WorkspaceScroll.Width;
         if (width <= 0 || WorkspaceScroll.Height <= 0) return;
@@ -206,12 +214,12 @@ public partial class IdeogramStructureEditorPage
                 : WorkspaceLayoutMode.Narrow;
 
         // Below this height the canvas would get too little of the stage to draw on, so the
-        // workspace keeps the height and scrolls instead.
+        // workspace keeps the height and scrolls instead. The picture's controls take a row more.
         var minimumHeight = mode switch
         {
-            WorkspaceLayoutMode.Wide => 380,
-            WorkspaceLayoutMode.Medium => 560,
-            _ => 860
+            WorkspaceLayoutMode.Wide => _viewModel.HasPicture ? 440 : 380,
+            WorkspaceLayoutMode.Medium => _viewModel.HasPicture ? 650 : 560,
+            _ => _viewModel.HasPicture ? 1100 : 860
         };
         WorkspaceGrid.HeightRequest = Math.Max(WorkspaceScroll.Height, minimumHeight);
 
