@@ -27,6 +27,7 @@ public sealed partial class BatchCoordinator : ObservableObject
     private readonly Action<string, StatusKind> _setStatus;
     private readonly Func<string, Task> _addAsInputAsync;
     private readonly Func<string, Task> _mutateFromImageAsync;
+    private readonly Func<string?> _unsupportedModelNote;
     private readonly ILogger? _logger;
 
     // Non-null only while a batch is actively running. CancelBatch flips it; RunBatchAsync
@@ -44,6 +45,7 @@ public sealed partial class BatchCoordinator : ObservableObject
         Action<string, StatusKind> setStatus,
         Func<string, Task> addAsInputAsync,
         Func<string, Task> mutateFromImageAsync,
+        Func<string?> unsupportedModelNote,
         ILogger? logger = null)
     {
         _promptBatchParser = promptBatchParser ?? throw new ArgumentNullException(nameof(promptBatchParser));
@@ -53,6 +55,7 @@ public sealed partial class BatchCoordinator : ObservableObject
         _setStatus = setStatus ?? throw new ArgumentNullException(nameof(setStatus));
         _addAsInputAsync = addAsInputAsync ?? throw new ArgumentNullException(nameof(addAsInputAsync));
         _mutateFromImageAsync = mutateFromImageAsync ?? throw new ArgumentNullException(nameof(mutateFromImageAsync));
+        _unsupportedModelNote = unsupportedModelNote ?? throw new ArgumentNullException(nameof(unsupportedModelNote));
         _logger = logger;
     }
 
@@ -70,6 +73,8 @@ public sealed partial class BatchCoordinator : ObservableObject
             _setStatus("Enter an API token before running a batch.", StatusKind.Error);
             return null;
         }
+
+        if (RefuseUnsupportedModel()) return null;
 
         _setStatus("Opening file picker…", StatusKind.Info);
 
@@ -126,6 +131,17 @@ public sealed partial class BatchCoordinator : ObservableObject
     }
 
     /// <summary>
+    /// Reports and returns true when this build cannot drive the selected model: every job of
+    /// the batch would be refused.
+    /// </summary>
+    private bool RefuseUnsupportedModel()
+    {
+        if (_unsupportedModelNote() is not { } note) return false;
+        _setStatus(note, StatusKind.Error);
+        return true;
+    }
+
+    /// <summary>
     /// Runs the supplied prompts as a sequential batch using the currently-selected model
     /// and parameters. Each prompt becomes its own <see cref="GenerationJob"/> queued at the
     /// top of the job queue in original file order. Failures don't abort the batch.
@@ -134,6 +150,7 @@ public sealed partial class BatchCoordinator : ObservableObject
     {
         if (prompts.Count == 0) return;
         if (IsBatchRunning) return; // re-entrancy guard
+        if (RefuseUnsupportedModel()) return;
 
         _batchCts = new CancellationTokenSource();
         IsBatchRunning = true;

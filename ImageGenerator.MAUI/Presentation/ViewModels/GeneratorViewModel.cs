@@ -443,6 +443,7 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
             setStatus: SetStatus,
             addAsInputAsync: InputImages.AddAsInputAsync,
             mutateFromImageAsync: path => Navigation.MutateFromImageAsync(path),
+            unsupportedModelNote: () => ModelFieldsNote,
             logger: logger);
 
         Batch.PropertyChanged += (sender, e) =>
@@ -500,6 +501,12 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task GenerateImageAsync()
     {
+        if (!ModelIsSupported)
+        {
+            SetStatus(ModelFieldsNote!, StatusKind.Error);
+            return;
+        }
+
         var missing = GenerationReadiness.MissingFields(Parameters);
         if (missing.Count > 0)
         {
@@ -556,6 +563,8 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         }
 
         ProviderFilter.ApplyCatalog(merged);
+        // A retry after a failed hydrate must not replace this with the older copy on disk.
+        _cachedCatalogLoaded = true;
         // The catalog can change which ComfyUI workflows exist.
         await ComfyUi.RefreshLorasForCurrentModelAsync(Parameters.Model);
         // A listed model is not necessarily one this build can drive; say how many are.
@@ -726,6 +735,8 @@ public partial class GeneratorViewModel : ObservableObject, IStatusOwner, IInput
         }
         catch (Exception ex)
         {
+            // Nothing was loaded, so the next OnAppearing may try again.
+            _cachedCatalogLoaded = false;
             _logger.LogWarning(ex, "Model catalog hydrate failed");
         }
     }

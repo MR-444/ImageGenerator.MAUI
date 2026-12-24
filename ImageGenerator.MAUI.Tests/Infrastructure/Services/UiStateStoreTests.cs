@@ -153,6 +153,8 @@ public class UiStateStoreTests
         _sut.PersistResolution("2.0 MP", ComfyModel);
         _sut.LoadResolution(ComfyModel).Should().Be("2.0 MP",
             "a per-workflow pick wins over the legacy family value");
+        _preferences.Get(ComfyFamilyResolutionKey, string.Empty).Should().Be("4.0 MP",
+            "the family key is read for migration only; writing it would leak one workflow's pick into others");
     }
 
     [Fact]
@@ -542,6 +544,31 @@ public class UiStateStoreTests
         _preferences.Seed(WindowBoundsKey, raw);
 
         _sut.LoadWindowBounds().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 800, 1, 2)]
+    [InlineData(1200, double.PositiveInfinity, 1, 2)]
+    [InlineData(1200, 800, double.NaN, 2)]
+    [InlineData(1200, 800, 1, double.NegativeInfinity)]
+    [InlineData(0, 800, 1, 2)]
+    [InlineData(1200, -1, 1, 2)]
+    public void PersistWindowBounds_Unusable_KeepsTheLastGoodBounds(double width, double height, double x, double y)
+    {
+        _sut.PersistWindowBounds(1500, 1000, 10, 20);
+
+        _sut.PersistWindowBounds(width, height, x, y);
+
+        _sut.LoadWindowBounds().Should().Be((1500d, 1000d, 10d, 20d));
+    }
+
+    [Fact]
+    public void PersistWindowBounds_NegativePosition_IsStored()
+    {
+        // A monitor left of or above the primary one has negative coordinates.
+        _sut.PersistWindowBounds(1500, 1000, -1200, -40);
+
+        _sut.LoadWindowBounds().Should().Be((1500d, 1000d, -1200d, -40d));
     }
 
     [Fact]

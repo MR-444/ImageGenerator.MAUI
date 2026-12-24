@@ -30,7 +30,9 @@ public class BatchCoordinatorTests
 
     private static BatchCoordinator Build(
         Func<GenerationJob, Task>? runJob = null,
-        Action<GenerationJob>? enqueueJob = null)
+        Action<GenerationJob>? enqueueJob = null,
+        string? unsupportedModelNote = null,
+        Action<string, StatusKind>? setStatus = null)
     {
         var parameters = BuildParams();
         return new BatchCoordinator(
@@ -38,9 +40,33 @@ public class BatchCoordinatorTests
             parametersAccessor: () => parameters,
             enqueueJob: enqueueJob ?? (_ => { }),
             runJob: runJob ?? (_ => Task.CompletedTask),
-            setStatus: (_, _) => { },
+            setStatus: setStatus ?? ((_, _) => { }),
             addAsInputAsync: _ => Task.CompletedTask,
-            mutateFromImageAsync: _ => Task.CompletedTask);
+            mutateFromImageAsync: _ => Task.CompletedTask,
+            unsupportedModelNote: () => unsupportedModelNote);
+    }
+
+    [Fact]
+    public async Task UnsupportedModel_QueuesNothing_AndReportsWhy()
+    {
+        var enqueued = 0;
+        var ran = 0;
+        var statuses = new List<(string Message, StatusKind Kind)>();
+        var coord = Build(
+            runJob: _ => { ran++; return Task.CompletedTask; },
+            enqueueJob: _ => enqueued++,
+            unsupportedModelNote: "some/model is not supported",
+            setStatus: (message, kind) => statuses.Add((message, kind)));
+
+        await coord.RunBatchAsync(["a", "b"]);
+        var picked = await coord.PickAndParsePromptsAsync();
+
+        enqueued.Should().Be(0);
+        ran.Should().Be(0);
+        picked.Should().BeNull("the file picker must not open for a batch that cannot run");
+        coord.IsBatchRunning.Should().BeFalse();
+        statuses.Should().HaveCount(2)
+            .And.OnlyContain(s => s.Message == "some/model is not supported" && s.Kind == StatusKind.Error);
     }
 
     [Fact]

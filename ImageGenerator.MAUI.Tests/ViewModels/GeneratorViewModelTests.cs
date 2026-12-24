@@ -675,6 +675,64 @@ public partial class GeneratorViewModelTests
     }
 
     [Fact]
+    public async Task LoadCachedCatalog_AfterAFailedLoad_TriesAgain()
+    {
+        _mockCatalogCoordinator
+            .SetupSequence(x => x.LoadCachedAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("disk busy"))
+            .ReturnsAsync([new ModelOption("Retried", "comfyui/retried", ProviderConstants.ComfyUi)]);
+
+        await _viewModel.LoadCachedCatalogAsync();
+        await _viewModel.LoadCachedCatalogAsync();
+
+        _viewModel.ProviderFilter.AllModels.Should().Contain(m => m.Value == "comfyui/retried");
+    }
+
+    [Fact]
+    public async Task LoadCachedCatalog_AfterAFailedLoadAndARefresh_KeepsTheRefreshedCatalog()
+    {
+        _mockCatalogCoordinator
+            .Setup(x => x.LoadCachedAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("disk busy"));
+        _mockCatalogCoordinator
+            .Setup(x => x.RefreshAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ModelOption("Fresh", "comfyui/fresh", ProviderConstants.ComfyUi)]);
+
+        await _viewModel.LoadCachedCatalogAsync();
+        await _viewModel.RefreshModelsCommand.ExecuteAsync(null);
+        await _viewModel.LoadCachedCatalogAsync();
+
+        _mockCatalogCoordinator.Verify(x => x.LoadCachedAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProgressArrivingAfterTheOutcome_DoesNotOverwriteIt()
+    {
+        IProgress<JobProgress>? progress = null;
+        _mockJobRunner
+            .Setup(x => x.RunAsync(It.IsAny<ImageGenerationParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<JobProgress>?>()))
+            .Callback((ImageGenerationParameters _, CancellationToken _, IProgress<JobProgress>? p) => progress = p)
+            .ReturnsAsync(new JobOutcome(JobOutcomeKind.Saved, FakeSavePath, "Saved"));
+        var job = Job(isRunning: true, StatusKind.Info);
+        var runningAtReport = false;
+        job.PropertyChanged += (_, e) =>
+        {
+            // The outcome is set and IsRunning is not cleared yet: the window a late report can hit.
+            if (e.PropertyName != nameof(GenerationJob.StatusKind)) return;
+            runningAtReport = job.IsRunning;
+            progress!.Report(new JobProgress("Rendering… 20/20", 1.0));
+            Thread.Sleep(200); // Progress<T> delivers on another thread
+        };
+
+        // No SynchronizationContext, so Progress<T> posts to the thread pool.
+        await Task.Run(() => _viewModel.Queue.RunAsync(job));
+
+        runningAtReport.Should().BeTrue();
+        job.StatusMessage.Should().Be("Saved");
+        job.Progress.Should().Be(0);
+    }
+
+    [Fact]
     public async Task LoadCachedCatalog_RunningTwice_IgnoresSecondInvocation()
     {
         var merged = new List<ModelOption>
@@ -2010,6 +2068,18 @@ public partial class GeneratorViewModelTests
         _viewModel.Capabilities.AspectRatio.Should().BeTrue();
         _viewModel.SupportsResolution.Should().BeTrue();
         _viewModel.Parameters.Resolution.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ComfyWorkflow_WithLinkedMegapixels_ShowsOnlyTheAspectRatio()
+    {
+        SetupResolutionSlot(new ComfyUiResolutionSlot(null, HasAspectRatio: true));
+
+        SelectComfyWorkflow();
+
+        _viewModel.Capabilities.AspectRatio.Should().BeTrue();
+        _viewModel.SupportsResolution.Should().BeFalse();
+        _viewModel.Parameters.Resolution.Should().BeEmpty("nothing patches the megapixels");
     }
 
     [Fact]

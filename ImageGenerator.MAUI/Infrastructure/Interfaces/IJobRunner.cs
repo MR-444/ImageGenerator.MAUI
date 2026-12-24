@@ -5,8 +5,11 @@ namespace ImageGenerator.MAUI.Infrastructure.Interfaces;
 
 /// <summary>
 /// Runs a single generation job: calls the image-generation service, decodes the result,
-/// saves it to disk with metadata. Throws OperationCanceledException on explicit cancel;
-/// non-cancellation exceptions also propagate so the VM can surface them as Error.
+/// saves it to disk with metadata. A cancel does not throw: the generation services report it as
+/// a result without an image, which comes back as <see cref="JobOutcomeKind.Failed"/> with a
+/// "canceled" message (or as Saved when only the chained upscale was canceled). Generation and
+/// save errors come back as outcomes too. Callers still handle exceptions, an
+/// OperationCanceledException included, since nothing here prevents one from a future service.
 /// </summary>
 public interface IJobRunner
 {

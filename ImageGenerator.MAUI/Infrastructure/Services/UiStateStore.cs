@@ -91,7 +91,9 @@ public sealed class UiStateStore : IUiStateStore
     public string? LoadResolution(string? modelId)
     {
         var key = ResolutionKeyFor(modelId);
-        // ComfyUI falls back to the family-wide key until this workflow has a pick of its own.
+        // Migration only: installs from before the per-workflow keys have their pick under the
+        // family-wide key. Nothing writes that key any more, because one workflow's pick must not
+        // reach another.
         var v = SafeGet(key)
                 ?? (Shared.Constants.ModelConstants.ComfyUi.IsId(modelId) ? SafeGet(ComfyUiResolutionKey) : null);
         if (_logger.IsEnabled(LogLevel.Debug))
@@ -216,6 +218,14 @@ public sealed class UiStateStore : IUiStateStore
 
     public void PersistWindowBounds(double width, double height, double x, double y)
     {
+        // Unusable bounds would make the next load discard the whole record; keep the last good one.
+        if (!double.IsFinite(width) || !double.IsFinite(height) || !double.IsFinite(x) || !double.IsFinite(y)
+            || width <= 0 || height <= 0)
+        {
+            _logger.LogDebug("UiStateStore.PersistWindowBounds skipped unusable bounds");
+            return;
+        }
+
         var value = string.Create(CultureInfo.InvariantCulture, $"{width};{height};{x};{y}");
         if (SafeSet(WindowBoundsKey, value) && _logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("UiStateStore.PersistWindowBounds({Value})", value);

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using ImageGenerator.MAUI.Core.Domain.Entities;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
 using ImageGenerator.MAUI.Shared.Constants;
 using ImageGenerator.MAUI.Presentation.ViewModels;
@@ -35,6 +36,25 @@ public partial class GeneratorViewModelTests
         _viewModel.ModelFieldsNote.Should().NotBeNull()
             .And.Contain("stability-ai/some-new-model")
             .And.Contain("not supported");
+    }
+
+    [Fact]
+    public async Task UnsupportedModel_GenerateAndBatch_QueueNothing()
+    {
+        _viewModel.Parameters.ApiToken = "token";
+        _viewModel.Parameters.Prompt = "a cat";
+        _viewModel.Parameters.Model = "stability-ai/some-new-model";
+
+        await _viewModel.GenerateImageCommand.ExecuteAsync(null);
+        _viewModel.StatusKind.Should().Be(StatusKind.Error);
+        _viewModel.StatusMessage.Should().Contain("stability-ai/some-new-model");
+
+        await _viewModel.Batch.RunBatchAsync(["one", "two"]);
+
+        _viewModel.Queue.Jobs.Should().BeEmpty();
+        _mockJobRunner.Verify(x => x.RunAsync(
+            It.IsAny<ImageGenerationParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<JobProgress>?>()),
+            Times.Never);
     }
 
     [Theory]

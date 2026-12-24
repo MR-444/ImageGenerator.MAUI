@@ -199,7 +199,7 @@ public sealed partial class JobQueueCoordinator : ObservableObject
             // ComfyUI sampler progress. A report arriving after the outcome must not overwrite it.
             var progress = new Progress<JobProgress>(p => DispatchToUi(() =>
             {
-                if (!job.IsRunning) return;
+                if (!job.IsRunning || job.StatusKind != StatusKind.Info) return;
                 job.StatusMessage = p.Message;
                 if (p.Percent is { } pct)
                 {

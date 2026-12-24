@@ -183,6 +183,63 @@ public class DebouncedSecureStorageWriterTests
     }
 
     [Fact]
+    public async Task Schedule_EmptyWhileAWriteIsInFlight_ReturnsOnlyAfterThatWrite()
+    {
+        // UiStateStore clears with Schedule("") and then writes the store itself. The delayed
+        // write must not land after that and bring the cleared prompt back.
+        var stored = string.Empty;
+        using var writeStarted = new ManualResetEventSlim();
+        using var letWriteFinish = new ManualResetEventSlim();
+        var sut = new DebouncedSecureStorageWriter(
+            "k", TimeSpan.FromMilliseconds(1), NullLogger.Instance,
+            (_, v) =>
+            {
+                writeStarted.Set();
+                letWriteFinish.Wait(TimeSpan.FromSeconds(10));
+                Volatile.Write(ref stored, v);
+                return Task.CompletedTask;
+            });
+
+        sut.Schedule("typed");
+        writeStarted.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        var clear = Task.Run(() =>
+        {
+            sut.Schedule(string.Empty);
+            Volatile.Write(ref stored, "cleared");
+        });
+        await Task.Delay(DebounceDelay);
+        letWriteFinish.Set();
+        await clear;
+        await Task.Delay(DebounceDelay);
+
+        Volatile.Read(ref stored).Should().Be("cleared");
+    }
+
+    [Fact]
+    public async Task Schedule_EmptyAfterTheDelayElapsed_DropsTheWaitingWrite()
+    {
+        // Holding the writer's lock parks the delayed write between its delay and its write,
+        // where cancelling the timer no longer reaches it.
+        var writes = new ConcurrentBag<(string Key, string Value)>();
+        var sut = new DebouncedSecureStorageWriter(
+            "k", DebounceDelay, NullLogger.Instance,
+            (k, v) => { writes.Add((k, v)); return Task.CompletedTask; });
+        var gate = typeof(DebouncedSecureStorageWriter)
+            .GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(sut)!;
+
+        sut.Schedule("typed");
+        lock (gate)
+        {
+            Thread.Sleep(WaitPastDelayMs);
+            sut.Schedule(string.Empty);
+        }
+        await Task.Delay(WaitPastDelayMs);
+
+        writes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Flush_AfterCompletedWrite_DoesNotDuplicate()
     {
         // Once the timer has fired and written, a later Flush has nothing pending.

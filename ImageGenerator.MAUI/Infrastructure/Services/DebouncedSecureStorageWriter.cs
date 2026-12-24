@@ -22,6 +22,8 @@ internal sealed class DebouncedSecureStorageWriter
     private readonly object _lock = new();
     private CancellationTokenSource? _cts;
     private string? _pending;
+    // Bumped by every Schedule and Flush. A delayed write runs only while its own number is current.
+    private long _generation;
 
     public DebouncedSecureStorageWriter(
         string key,
@@ -38,8 +40,10 @@ internal sealed class DebouncedSecureStorageWriter
     public void Schedule(string value)
     {
         CancellationToken token;
+        long generation;
         lock (_lock)
         {
+            generation = ++_generation;
             _cts?.Cancel();
             _cts?.Dispose();
 
@@ -60,11 +64,20 @@ internal sealed class DebouncedSecureStorageWriter
             try
             {
                 await Task.Delay(_delay, token);
-                await _writer(_key, value);
+                // Cancellation cannot stop a delay that already elapsed, so check again. The writer
+                // starts under the lock: a caller that clears the value and then writes the store
+                // itself cannot be overtaken by a synchronous writer.
+                Task write;
+                lock (_lock)
+                {
+                    if (generation != _generation) return;
+                    write = _writer(_key, value);
+                }
+                await write;
                 lock (_lock)
                 {
                     // Only clear if no newer Schedule replaced it meanwhile.
-                    if (_pending == value) _pending = null;
+                    if (generation == _generation) _pending = null;
                 }
             }
             catch (OperationCanceledException)
@@ -89,6 +102,7 @@ internal sealed class DebouncedSecureStorageWriter
         string? value;
         lock (_lock)
         {
+            _generation++;
             _cts?.Cancel();
             _cts?.Dispose();
             _cts = null;
