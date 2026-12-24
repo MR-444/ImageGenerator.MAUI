@@ -171,7 +171,8 @@ public static class InstructionCaption
         {
             return JsonNode.Parse(text) is JsonObject root && root.ContainsKey(RootKey);
         }
-        catch (JsonException)
+        // ArgumentException: a key that appears twice in one object.
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return false;
         }

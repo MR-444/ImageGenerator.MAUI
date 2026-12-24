@@ -221,6 +221,33 @@ public class UiMarkupContractTests
     }
 
     [Fact]
+    public void IdeogramStructureEditorPage_ElementsListDrawsItsOwnSelection()
+    {
+        var list = XDocument.Parse(Markup("IdeogramStructureEditorPage.xaml")).Descendants()
+            .Single(e => (string?)e.Attribute("AutomationId") == "EditorElementsList");
+
+        list.Descendants().Where(e => e.Name.LocalName == "DataTrigger")
+            .Select(e => (string?)e.Attribute("Binding"))
+            .Should().Equal(["{Binding IsSelected}"],
+                "the platform's own selection colour is almost invisible on a dark card");
+        list.Descendants().Should().NotContain(e => e.Name.LocalName == "VisualState",
+            "a row created already selected never leaves the Selected visual state on Windows");
+    }
+
+    [Fact]
+    public void IdeogramStructureEditorPage_MeasuresTheAreaTheCanvasSitsIn()
+    {
+        var canvas = XDocument.Parse(Markup("IdeogramStructureEditorPage.xaml")).Descendants()
+            .Single(e => e.Name.LocalName == "GraphicsView");
+        var area = canvas.Parent!;
+
+        ((string?)area.Attribute("SizeChanged")).Should().Be("OnCanvasStageSizeChanged");
+        ((string?)area.Attribute("HorizontalOptions")).Should().Be("Fill",
+            "an area shrunk to its canvas would report the canvas's size, not the space available");
+        ((string?)area.Attribute("VerticalOptions")).Should().Be("Fill");
+    }
+
+    [Fact]
     public void IdeogramStructureEditorPage_QuietsTheRowMidEnrichment()
     {
         var row = XDocument.Parse(Markup("IdeogramStructureEditorPage.xaml"))

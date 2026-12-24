@@ -1,0 +1,179 @@
+# Structure editor: analysis and phased plan
+
+Written 2026-12-24. Update the status table and the phase's checklist when a phase completes.
+
+Before each phase is committed: the full test suite passes, and an OpenCodeReview delegate review
+(`/open-code-review:delegate-review`) of the uncommitted changes has no open findings.
+
+| Phase | Content | Status |
+|---|---|---|
+| 1 | Repairs + safe package updates | done 2026-12-24 |
+| 2 | Background image behind the boxes (gallery first) | in progress |
+| 3 | Better drawing | open |
+| 4 | MOSS-Image as a second format | open |
+| ~~5~~ | ~~Krea-2 BBOX~~ | dropped 2026-12-24: the krea2-turbo-bbox finetune is not used |
+
+Separate follow-up PR: Refit (see [Packages](#packages)).
+
+## Analysis
+
+"Measured" = seen in the running app on 2026-12-24. "Code" = read from the source, not run.
+"Docs" = published documentation.
+
+### Canvas size (measured)
+
+With a 2:3 image the canvas grew from 213x320 (window 1300x850) to about 390x585 (maximized,
+2293x960 logical screen). Causes, in `IdeogramStructureEditorPage.xaml.cs` and the view model:
+
+- The canvas is fitted into a square whose side is the shorter side of the pane, so landscape
+  images waste width.
+- The longest side is clamped to 320..720. The 720 cap only matters on taller screens.
+- The centre pane gets 1.6 of 4.2 star units (38 %) in the wide layout.
+- At the 320 minimum the canvas is larger than its row in a small window and covers the header,
+  the aspect ratio picker and the hint text.
+- `verticalChrome = 150` is a guess at the header and hint height.
+- Code: `_workspaceLayoutMode` starts as `Wide`, so a page that opens wide keeps the XAML columns
+  (360,*,380) and `ApplyWideWorkspace` only runs after a mode change. The same window can therefore
+  show two different layouts.
+
+### Selection highlight (measured)
+
+Broke with the .NET 11 upgrade (b2ac268, 2026-11-17). MAUI 11 uses the CollectionView2 handler on
+Windows; its selection colour is almost invisible on the dark cards. A build with
+`UseWindowsCollectionView2Handler=false` showed the highlight again. The gallery defines its own
+`Selected` visual state. The list on `MutationEnginePage` is not selectable, so it is not affected.
+
+### Background image (code)
+
+- `GraphicsView` can draw an image under the grid; the generator already holds the input images.
+- Useful for a gallery image with its saved caption, and for the img2img workflow.
+- The Ideogram edit workflows take an `instruction_caption`, whose entries only have `type` and
+  `desc`. There is no bbox field, so a drawn region would have to be turned into words.
+
+### Unsupported JSON (code)
+
+`V4JsonPromptSerializer.Deserialize` skips unknown keys. An `instruction_caption` (or a MOSS layout)
+loads as an empty form with "Loaded structured prompt with 0 element(s)", and Apply can then
+overwrite the caption.
+
+### MOSS-Image (docs)
+
+Sources: <https://github.com/OpenMOSS/MOSS-Image>,
+<https://docs.comfy.org/built-in-nodes/MOSSImageLayoutPrompt.md>
+
+| | Ideogram | MOSS |
+|---|---|---|
+| Order | y_min, x_min, y_max, x_max | the same (`yxyx`) |
+| Units | 0-1000 grid | pixels of the output image |
+| Origin | top left | image centre (y grows downward) |
+| Scene text | description + background + style | one `summary.caption` |
+| Palettes | yes | no such field |
+
+- No image editing or reference images yet. Layout prompts are called experimental.
+- Code: with "Structured JSON prompt" ticked, `PatchJsonPrompt` rejects
+  `moss_image_t2i-Sample.json`, because it wants an `Ideogram4PromptBuilderKJ` node or a
+  `CLIPTextEncode` that already holds JSON.
+
+### Krea-2 (docs)
+
+No official box support found in Krea's API docs or the Krea-2-Raw model card. Community claims that
+the stock model partly follows boxes are unmeasured. The krea2-turbo-bbox finetune does support
+them, in its own line-based format with x first. Not used here, so the phase is dropped.
+
+### Packages
+
+Already on .NET 11. No new MAUI 11 canvas feature was found, so the editor needs no rewrite.
+
+- Phase 1: Microsoft.Maui.Controls 11.0.10 -> 11.0.20, Microsoft.Extensions.Logging.Debug
+  11.0.0 -> 11.0.1, System.IO.Hashing 11.0.0 -> 11.0.1, Microsoft.Extensions.Http.Resilience
+  11.0.1 -> 11.1.0.
+- **Separate follow-up PR:** Refit and Refit.HttpClientFactory 17.1.0 -> 18.2.1. A major version;
+  must be 18.2.1 or later because of GHSA-9j67-h845-c745.
+
+### Other gaps (code)
+
+- No drawing of a new box with the mouse; Add always places a default box.
+- No undo, duplicate, reorder, keyboard nudging, snapping or zoom.
+- Boxes resize at the corners only; a box fully covered by another cannot be clicked.
+- Back discards changes without a warning.
+
+## Phase 1: repairs
+
+Agreed rules:
+
+- [x] **Canvas sizing and overlap.** Measure the inner `Grid.Row="1"` stage container (Fill/Fill), no
+      hardcoded `verticalChrome`. Fit the aspect ratio to (availableWidth, availableHeight) directly,
+      not into a square. Let the canvas shrink below 320 in a small window so it cannot cover the
+      header, picker or hint. Give the centre pane a larger share in `ApplyWideWorkspace()`, and
+      raise or remove the 720 cap.
+- [x] **Selection highlight.** The row in `EditorElementsList` draws its own highlight, driven by the
+      element's `IsSelected` (a `DataTrigger`). The first rule asked for `VisualStateManager`
+      Normal/Selected states like the gallery; those got stuck, see the result below. Do not set
+      `UseWindowsCollectionView2Handler=false` in the csproj.
+- [x] **Unsupported JSON guard.** `LoadFromJson` recognises JSON that is not a generation caption
+      (such as `instruction_caption`), and Apply cannot overwrite it unnoticed.
+- [x] **Back warning.** Ask before Back/Cancel discards unsaved edits.
+- [x] **Packages.** Only the four safe updates listed above. Refit stays at 17.1.0.
+
+Result (2026-12-24, full suite of 2,163 tests green, checked in the running app):
+
+- Maximized (2293x960 logical screen) a 16:9 canvas is now about 1012x568; the old square fit allowed
+  about 585x329. A 2:3 canvas is about 396x594 (was 390x585): the screen height limits it.
+- No overlap from the minimum window size (900x600) up. When the window is too low, the workspace keeps
+  a minimum height (wide 380, medium 560, narrow 860) and scrolls, so the canvas stays usable.
+- Wide layout: side panes take 23 % each, between 340 and 480; the canvas pane gets the rest.
+  Medium and narrow layouts share their height proportionally instead of by fixed rows.
+- **Deviation from the agreed highlight rule:** the row highlight is a `DataTrigger` on the element's
+  `IsSelected`, not a `Selected` visual state. With the visual state, a row created already selected
+  (every newly added element) stayed highlighted after another one was clicked: the Windows list
+  reported the right selection but never moved that row out of `Selected`.
+- The leave question covers every navigation that closes the editor: the page's Back button, the arrow
+  in the title bar, and jumps to the main page from the gallery or the mutation page while the editor
+  waits in the background. `EditorCloseRule` decides; pushes and flyout switches never ask. The
+  listener is removed as soon as the page has left the navigation stack.
+- Unsaved means: content differs from what was last loaded, applied or saved to file. This includes
+  style text while the style is switched off, and an enrichment preview nobody accepted.
+- Apply asks before it replaces a prompt the editor could not load completely: plain text, broken
+  JSON, an edit caption, or a caption with fields the editor does not keep.
+- With an open Enrich preview, Apply asks before it writes the prompt.
+- `null` fields in a caption count as empty. A repeated key counts as not completely loaded.
+- Not covered: closing the app window with unsaved edits does not ask.
+
+### Known problems, older than Phase 1 (open)
+
+- [ ] At a window width of about 970 the right edge of the left pane is cut off: in the medium layout its
+      column gets narrower than the pane's `MinimumWidthRequest` of 320.
+- [ ] "Mutate current prompt" takes an edit caption (or other unknown JSON) as an empty base, because
+      `NavigationCoordinator.TryParse` and `MutationEngineViewModel.TryParse` only check that it parses.
+      Read from the code, not tried. `V4JsonPromptSerializer.IsGenerationCaption` can tell them apart.
+
+## Phase 2: background image
+
+- Gallery first: open a gallery image in the editor with its saved caption, the picture under the
+  boxes. Caption and boxes already match the picture.
+- Then the img2img input image.
+- Opacity slider for the picture.
+- The canvas always takes the picture's aspect ratio, also when the picker is on Auto.
+- Not for the edit workflows (no bbox in `instruction_caption`).
+
+## Phase 3: better drawing
+
+Draw boxes with the mouse, edge handles, undo/redo, duplicate, reorder, arrow keys, selecting covered
+boxes.
+
+## Phase 4: MOSS-Image
+
+- Separate the editor's model from the Ideogram format, then add MOSS as a second format. Hide the
+  fields a format does not support.
+- **Pixel size:** ComfyUI workflows put the editor into `IsAspectRatioMode`, which only knows a ratio
+  label. MOSS needs the actual target width x height in pixels, both multiples of 16, and they must
+  equal the size the workflow renders. Derive them from aspect ratio + megapixels + `multiple`
+  exactly as ComfyUI's `ResolutionSelector` does, and check against a real run.
+- **Fields to write:** `summary.meta` (array), `summary.canvas` (e.g. `"single"`), `summary.caption`,
+  `items[].label` (`"text"`, `"object"`, `"character"`), `items[].caption`, `items[].text` (text items
+  only), `items[].bbox`, `"bbox_format": "yxyx"`, `"bbox_coord_space": "abs_centralized"`.
+- **Conversion:** grid value / 1000 x side in pixels, minus half that side.
+- **Patcher:** let the JSON path target the positive `CLIPTextEncode` of a MOSS workflow
+  (`CLIPLoader` type `moss_image`).
+- A changed aspect ratio or megapixel value after Apply makes the pixel boxes wrong, so convert when
+  the job is built, or warn.

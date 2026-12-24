@@ -38,13 +38,15 @@
             </VerticalStackLayout>
         </Grid>
 
+        <!-- Scrolls only when the window is too low for the panes; see OnWorkspaceSizeChanged. -->
+        <ScrollView x:Name="WorkspaceScroll"
+                    Grid.Row="1"
+                    SizeChanged="OnWorkspaceSizeChanged">
         <Grid x:Name="WorkspaceGrid"
-              Grid.Row="1"
               ColumnDefinitions="360,*,380"
               RowDefinitions="*"
               ColumnSpacing="16"
-              RowSpacing="16"
-              SizeChanged="OnWorkspaceSizeChanged">
+              RowSpacing="16">
 
             <!-- LEFT PANE: inspector -->
             <ScrollView x:Name="InspectorPane" Grid.Row="0" Grid.Column="0" MinimumWidthRequest="320">
@@ -226,7 +228,19 @@
                                             AutomationId="EditorElementsList">
                                 <CollectionView.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ElementItemViewModel">
-                                        <Label Text="{Binding Summary}" Padding="8,6" LineBreakMode="TailTruncation" />
+                                        <!-- The highlight follows the element's IsSelected, not the list's "Selected"
+                                             visual state: on Windows a row created already selected (every newly
+                                             added element) never leaves that state. -->
+                                        <Border StrokeThickness="1" StrokeShape="RoundRectangle 6" Padding="8,6"
+                                                BackgroundColor="Transparent" Stroke="Transparent">
+                                            <Border.Triggers>
+                                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter Property="BackgroundColor" Value="#334F6BED" />
+                                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <Label Text="{Binding Summary}" LineBreakMode="TailTruncation" />
+                                        </Border>
                                     </DataTemplate>
                                 </CollectionView.ItemTemplate>
                             </CollectionView>
@@ -334,8 +348,7 @@
                     Grid.Column="1"
                     Style="{StaticResource Card}"
                     VerticalOptions="Fill"
-                    HorizontalOptions="Fill"
-                    SizeChanged="OnCanvasStageSizeChanged">
+                    HorizontalOptions="Fill">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
@@ -352,7 +365,11 @@
                         </VerticalStackLayout>
                     </Grid>
 
-                    <Grid Grid.Row="1" HorizontalOptions="Center" VerticalOptions="Center">
+                    <!-- Fills its row, so its size is the space the canvas may use. -->
+                    <Grid x:Name="CanvasArea" Grid.Row="1"
+                          HorizontalOptions="Fill" VerticalOptions="Fill"
+                          IsClippedToBounds="True"
+                          SizeChanged="OnCanvasStageSizeChanged">
                         <GraphicsView x:Name="StructureCanvas"
                                       WidthRequest="{Binding CanvasWidthRequest}"
                                       HeightRequest="{Binding CanvasHeightRequest}"
@@ -516,6 +533,7 @@
                 </VerticalStackLayout>
             </ScrollView>
         </Grid>
+        </ScrollView>
 
         <!-- ActionBar (fixed): validation/export/mutation actions stay reachable while editing. -->
         <Border Grid.Row="2" Style="{StaticResource ActionBar}">

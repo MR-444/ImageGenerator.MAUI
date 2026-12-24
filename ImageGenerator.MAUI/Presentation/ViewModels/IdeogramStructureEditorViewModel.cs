@@ -82,7 +82,51 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         }
 
         Elements.CollectionChanged += OnElementsChanged;
+        MarkSaved();
     }
+
+    // --- Unsaved edits ---------------------------------------------------------------------
+
+    /// <summary>
+    /// Asks the user a yes/no question: title, message, accept button, cancel button. The page
+    /// supplies it; without one the answer is no, so nothing gets overwritten unasked.
+    /// </summary>
+    public Func<string, string, string, string, Task<bool>>? Confirm { get; set; }
+
+    // The content as last loaded, applied or exported. Comparing content means an edit that was
+    // undone by hand does not count as unsaved.
+    private string _savedContent = string.Empty;
+
+    // The prompt box holds something this editor did not take over completely: plain text, broken
+    // JSON, an edit caption, or a caption with fields it does not know. Apply would lose the rest.
+    private bool _promptNotFullyLoaded;
+
+    private bool HasChangedContent => Content() != _savedContent;
+
+    /// <summary>True when leaving the page would lose edits or an enrichment nobody accepted yet.</summary>
+    public bool HasUnsavedEdits => HasChangedContent || HasEnrichPreview;
+
+    private void MarkSaved() => _savedContent = Content();
+
+    // The caption plus the style fields, which the caption leaves out while they are switched off.
+    private string Content() => string.Join('\n',
+    [
+        V4JsonPromptSerializer.Serialize(BuildModel()),
+        Aesthetics.Trim(), Lighting.Trim(), Medium.Trim(), ArtStyle.Trim(), PhotoStyle.Trim(),
+        .. ElementItemViewModel.ParsePalette(StylePaletteText) ?? []
+    ]);
+
+    /// <summary>True when the page may close: nothing to lose, or the user agreed to lose it.</summary>
+    public async Task<bool> ConfirmLeaveAsync() =>
+        !HasUnsavedEdits
+        || await ConfirmAsync("Discard changes?",
+            HasChangedContent
+                ? "Your edits have not been applied to the prompt and will be lost."
+                : "The new descriptions from Enrich have not been accepted and will be lost.",
+            "Discard", "Keep editing");
+
+    private Task<bool> ConfirmAsync(string title, string message, string accept, string cancel) =>
+        Confirm?.Invoke(title, message, accept, cancel) ?? Task.FromResult(false);
 
     /// <summary>
     /// True when the host model is a ComfyUI workflow: the picker lists aspect-ratio combo
@@ -222,13 +266,11 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     // target image's aspect ratio so boxes preview where they'll actually land. The picker is
     // seeded from the generator's current resolution and handed back on Apply.
 
-    /// <summary>Default longest canvas side in device-independent pixels; the stage can grow or shrink it.</summary>
+    /// <summary>Side of the square the canvas is fitted into until the page reports the real stage size.</summary>
     public const double CanvasFitBox = 480;
 
-    private const double CanvasMinFitBox = 320;
-    private const double CanvasMaxFitBox = 720;
-
-    private double _canvasFitBox = CanvasFitBox;
+    private double _stageWidth = CanvasFitBox;
+    private double _stageHeight = CanvasFitBox;
 
     /// <summary>Ctor-assigned: Ideogram's resolution list, or the generator's AR combos in <see cref="IsAspectRatioMode"/>.</summary>
     public IReadOnlyList<string> ResolutionOptions { get; }
@@ -264,14 +306,17 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             _generator.Pickers.Resolution.Selected = value;
     }
 
-    public void SetCanvasFitBox(double fitBox)
+    /// <summary>
+    /// The space the canvas may fill, in device-independent pixels. There is no minimum: a canvas
+    /// larger than its stage would cover the controls around it.
+    /// </summary>
+    public void SetCanvasStageSize(double width, double height)
     {
-        if (double.IsNaN(fitBox) || double.IsInfinity(fitBox)) return;
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
+        if (Math.Abs(width - _stageWidth) < 0.5 && Math.Abs(height - _stageHeight) < 0.5) return;
 
-        var clamped = Math.Clamp(fitBox, CanvasMinFitBox, CanvasMaxFitBox);
-        if (Math.Abs(clamped - _canvasFitBox) < 0.5) return;
-
-        _canvasFitBox = clamped;
+        _stageWidth = width;
+        _stageHeight = height;
         UpdateCanvasRequest();
         CanvasInvalidated?.Invoke();
     }
@@ -281,18 +326,11 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         var parsed = IsAspectRatioMode
             ? CanvasCoordinateMapper.TryParseAspectRatioLabel(SelectedResolution, out var width, out var height)
             : CanvasCoordinateMapper.TryParseResolution(SelectedResolution, out width, out height);
-        if (parsed)
-        {
-            var aspectRatio = (double)width / height;
-            CanvasWidthRequest = aspectRatio >= 1 ? _canvasFitBox : _canvasFitBox * aspectRatio;
-            CanvasHeightRequest = aspectRatio >= 1 ? _canvasFitBox / aspectRatio : _canvasFitBox;
-        }
-        else
-        {
-            // "Auto" (Ideogram picks the AR itself) or anything unparseable -> square preview.
-            CanvasWidthRequest = _canvasFitBox;
-            CanvasHeightRequest = _canvasFitBox;
-        }
+        // "Auto" (Ideogram picks the AR itself) or anything unparseable -> square preview.
+        var aspectRatio = parsed ? (double)width / height : 1;
+        var canvasHeight = Math.Min(_stageHeight, _stageWidth / aspectRatio);
+        CanvasWidthRequest = canvasHeight * aspectRatio;
+        CanvasHeightRequest = canvasHeight;
     }
 
     /// <summary>
@@ -411,7 +449,12 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         SelectedElement.PaletteText = PaletteSwatches.RemoveFirst(SelectedElement.PaletteText, hex);
     }
 
-    partial void OnSelectedElementChanged(ElementItemViewModel? value) => CanvasInvalidated?.Invoke();
+    partial void OnSelectedElementChanged(ElementItemViewModel? oldValue, ElementItemViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
+        CanvasInvalidated?.Invoke();
+    }
 
     private void OnElementsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -433,9 +476,16 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     /// <summary>
     /// Seeds the editor from the prompt box content handed over via the Shell route. Anything
     /// that isn't a parseable structured prompt (plain-text prompt, garbage, empty) starts a
-    /// fresh template — never throws, the user just gets a status note.
+    /// fresh template — never throws, the user just gets a status note. Whenever something in the
+    /// prompt box was not taken over, Apply asks before it replaces the prompt.
     /// </summary>
     public void LoadFromJson(string? json)
+    {
+        LoadCaption(json);
+        MarkSaved();
+    }
+
+    private void LoadCaption(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -446,6 +496,17 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         try
         {
             var model = V4JsonPromptSerializer.Deserialize(json);
+            if (!V4JsonPromptSerializer.IsGenerationCaption(json))
+            {
+                _promptNotFullyLoaded = true;
+                SetStatus(
+                    (InstructionCaption.LooksLikeInstructionCaption(json)
+                        ? "The prompt box holds an edit caption, which this editor cannot show."
+                        : "The prompt box holds JSON in a format this editor does not know.")
+                    + " Starting fresh; Apply asks before it replaces it.", StatusKind.Warning);
+                return;
+            }
+
             HighLevelDescription = model.HighLevelDescription;
             Background = model.CompositionalDeconstruction.Background;
 
@@ -465,12 +526,18 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
                 Elements.Add(ElementItemViewModel.FromElement(element));
 
             SelectedElement = Elements.FirstOrDefault();
-            SetStatus($"Loaded structured prompt with {Elements.Count} element(s).", StatusKind.Info);
+            _promptNotFullyLoaded = !V4JsonPromptSerializer.HoldsAllOf(json, BuildModel());
+            if (_promptNotFullyLoaded)
+                SetStatus($"Loaded {Elements.Count} element(s), but the prompt holds content this editor cannot keep. "
+                          + "Apply asks before it replaces it.", StatusKind.Warning);
+            else
+                SetStatus($"Loaded structured prompt with {Elements.Count} element(s).", StatusKind.Info);
         }
         catch (V4JsonPromptParseException ex)
         {
+            _promptNotFullyLoaded = true;
             _logger.LogInformation(ex, "IdeogramStructureEditorVM.{Op}: prompt box content not parseable, starting fresh", "LoadFromJson");
-            SetStatus("Prompt box content isn't a structured prompt — starting fresh.", StatusKind.Warning);
+            SetStatus("Prompt box content isn't a structured prompt — starting fresh. Apply asks before it replaces it.", StatusKind.Warning);
         }
     }
 
@@ -672,7 +739,21 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         var model = BuildModel();
         if (!ReportValidation(model)) return;
 
+        if (_promptNotFullyLoaded && !await ConfirmAsync("Replace the current prompt?",
+                "The editor could not load everything in the prompt box. "
+                + "Apply replaces all of it with the caption built here.", "Replace", "Cancel"))
+            return;
+
+        // Asked before the prompt is written, so "Keep editing" leaves the prompt as it was.
+        if (HasEnrichPreview && !await ConfirmAsync("Apply without the new descriptions?",
+                "The new descriptions from Enrich have not been accepted and will be lost.",
+                "Apply", "Keep editing"))
+            return;
+
+        ClearEnrichPreview();
         ApplyToGenerator(V4JsonPromptSerializer.Serialize(model));
+        _promptNotFullyLoaded = false;
+        MarkSaved();
         await NavigateAsync("..", "Apply", "Couldn't return to the generator");
     }
 
@@ -863,10 +944,12 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         var model = BuildModel();
         if (!ReportValidation(model)) return;
 
+        var content = Content();
         try
         {
             var pretty = V4JsonPromptSerializer.Serialize(model, indented: true);
             ExportedPath = await _fileService.SaveAsync(model.HighLevelDescription, pretty);
+            _savedContent = content;
             SetStatus($"Saved: {ExportedPath}", StatusKind.Success);
         }
         catch (Exception ex)

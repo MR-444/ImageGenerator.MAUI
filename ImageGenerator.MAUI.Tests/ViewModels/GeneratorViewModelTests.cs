@@ -2242,6 +2242,53 @@ public partial class GeneratorViewModelTests
         _viewModel.Parameters.Resolution.Should().Be("1440x2880", "Apply re-adopts the editor's pick");
     }
 
+    [Theory]
+    [InlineData("{\"instruction_caption\":{\"high_level_instruction\":\"night\"}}")]
+    [InlineData("{\"high_level_description\":\"one brace is missing\"")]
+    [InlineData("a plain text prompt")]
+    public async Task EditorApply_ReplacesAPromptItCouldNotLoad_OnlyAfterAYes(string prompt)
+    {
+        SelectIdeogramTurbo();
+        _viewModel.Parameters.UseJsonPrompt = false;
+        _viewModel.Parameters.Prompt = prompt;
+        var editor = CreateEditor();
+        editor.LoadFromJson(prompt);
+        editor.HighLevelDescription = "A poster";
+        editor.Background = "navy sky";
+
+        editor.Confirm = (_, _, _, _) => Task.FromResult(false);
+        await editor.ApplyCommand.ExecuteAsync(null);
+        _viewModel.Parameters.Prompt.Should().Be(prompt, "the answer was no");
+        _viewModel.Parameters.UseJsonPrompt.Should().BeFalse();
+
+        editor.Confirm = (_, _, _, _) => Task.FromResult(true);
+        await editor.ApplyCommand.ExecuteAsync(null);
+        _viewModel.Parameters.Prompt.Should().Contain("A poster");
+    }
+
+    [Fact]
+    public async Task EditorApply_WithAnOpenEnrichPreview_AsksBeforeItWrites()
+    {
+        SelectIdeogramTurbo();
+        _viewModel.Parameters.Prompt = string.Empty;
+        var editor = CreateEditor();
+        editor.HighLevelDescription = "A poster";
+        editor.Background = "navy sky";
+        editor.HasEnrichPreview = true;
+        var asked = 0;
+
+        editor.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(false); };
+        await editor.ApplyCommand.ExecuteAsync(null);
+        _viewModel.Parameters.Prompt.Should().BeEmpty("the answer was no");
+        editor.HasEnrichPreview.Should().BeTrue();
+
+        editor.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(true); };
+        await editor.ApplyCommand.ExecuteAsync(null);
+        _viewModel.Parameters.Prompt.Should().Contain("A poster");
+        editor.HasUnsavedEdits.Should().BeFalse("closing must not ask a second time");
+        asked.Should().Be(2);
+    }
+
     [Fact]
     public void EditorApply_ArMode_LeavesGeneratorResolutionAlone()
     {

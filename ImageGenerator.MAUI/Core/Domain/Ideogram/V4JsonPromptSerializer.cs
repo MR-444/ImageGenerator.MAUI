@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace ImageGenerator.MAUI.Core.Domain.Ideogram;
@@ -37,6 +38,63 @@ public static class V4JsonPromptSerializer
     public static string Serialize(V4JsonPrompt model, bool indented = false) =>
         JsonSerializer.Serialize(model, indented ? Indented : Compact);
 
+    /// <summary>
+    /// True when the text is a JSON object with at least one top-level field of this caption.
+    /// <see cref="Deserialize"/> skips fields it does not know, so other JSON (an edit's
+    /// <c>instruction_caption</c>, another model's layout) comes back as an empty caption.
+    /// </summary>
+    public static bool IsGenerationCaption(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && (doc.RootElement.TryGetProperty("high_level_description", out _)
+                       || doc.RootElement.TryGetProperty("style_description", out _)
+                       || doc.RootElement.TryGetProperty("compositional_deconstruction", out _));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="model"/> still holds everything written in <paramref name="json"/>.
+    /// False when a field was skipped, dropped or changed on the way in. Empty values, surrounding
+    /// blanks and the spelling of hex colours do not count.
+    /// </summary>
+    public static bool HoldsAllOf(string json, V4JsonPrompt model)
+    {
+        try
+        {
+            return Holds(JsonNode.Parse(json), JsonNode.Parse(Serialize(model)));
+        }
+        // ArgumentException: a key that appears twice in one object.
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Holds(JsonNode? source, JsonNode? kept) => source switch
+    {
+        null => true,
+        JsonObject obj => obj.All(p => Holds(p.Value, (kept as JsonObject)?[p.Key])),
+        JsonArray array => HoldsItems([.. array.Where(item => item is not null)], kept as JsonArray),
+        _ => string.Equals(Plain(source), Plain(kept), StringComparison.OrdinalIgnoreCase)
+    };
+
+    private static bool HoldsItems(JsonNode?[] source, JsonArray? kept) =>
+        source.Length == (kept?.Count ?? 0)
+        && (kept is null || source.Zip(kept).All(pair => Holds(pair.First, pair.Second)));
+
+    private static string Plain(JsonNode? node) => (node?.ToString() ?? string.Empty).Trim().TrimStart('#');
+
+    /// <summary>
+    /// Reads a caption. A field that is <c>null</c> counts as empty, so callers never see a null
+    /// string, composition or element list.
+    /// </summary>
     public static V4JsonPrompt Deserialize(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -44,8 +102,14 @@ public static class V4JsonPromptSerializer
 
         try
         {
-            return JsonSerializer.Deserialize<V4JsonPrompt>(json, Compact)
-                   ?? throw new V4JsonPromptParseException("Input deserialized to null (JSON 'null').");
+            var model = JsonSerializer.Deserialize<V4JsonPrompt>(json, Compact)
+                        ?? throw new V4JsonPromptParseException("Input deserialized to null (JSON 'null').");
+            model.HighLevelDescription ??= string.Empty;
+            model.CompositionalDeconstruction ??= new CompositionalDeconstruction();
+            model.CompositionalDeconstruction.Background ??= string.Empty;
+            model.CompositionalDeconstruction.Elements ??= [];
+            model.CompositionalDeconstruction.Elements.RemoveAll(e => e is null);
+            return model;
         }
         catch (JsonException ex)
         {

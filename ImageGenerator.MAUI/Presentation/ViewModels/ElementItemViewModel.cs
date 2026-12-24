@@ -22,6 +22,10 @@ public partial class ElementItemViewModel : ObservableObject
     public string Type { get; }
     public bool IsText => Type == Element.TextType;
 
+    /// <summary>Drives the row highlight. Set by the editor when its selected element changes.</summary>
+    [ObservableProperty]
+    private bool _isSelected;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Summary))]
     private string _desc = string.Empty;

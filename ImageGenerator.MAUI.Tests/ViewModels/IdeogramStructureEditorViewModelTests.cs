@@ -480,16 +480,256 @@ public class IdeogramStructureEditorViewModelTests
         sut.CanvasHeightRequest.Should().BeApproximately(height, 0.001);
     }
 
-    [Fact]
-    public void SetCanvasFitBox_ReshapesCurrentCanvasWithinStageBounds()
+    [Theory]
+    [InlineData("1440x2880", 1000, 640, 320, 640)]   // portrait in a wide stage: height limits
+    [InlineData("2880x1440", 1000, 640, 1000, 500)]  // landscape uses the full width, not a 640 square
+    [InlineData("2880x1440", 1600, 640, 1280, 640)]  // very wide stage: height limits landscape too
+    [InlineData("Auto", 1600, 1200, 1200, 1200)]     // grows with the stage, no upper cap
+    [InlineData("1440x2880", 500, 120, 60, 120)]     // small stage: shrinks instead of spilling over
+    public void SetCanvasStageSize_FitsTheAspectRatioIntoTheStage(
+        string resolution, double stageWidth, double stageHeight, double width, double height)
     {
         var sut = CreateSut();
-        sut.SelectedResolution = "1440x2880";
+        sut.SelectedResolution = resolution;
 
-        sut.SetCanvasFitBox(640);
+        sut.SetCanvasStageSize(stageWidth, stageHeight);
 
-        sut.CanvasWidthRequest.Should().BeApproximately(320, 0.001);
-        sut.CanvasHeightRequest.Should().BeApproximately(640, 0.001);
+        sut.CanvasWidthRequest.Should().BeApproximately(width, 0.001);
+        sut.CanvasHeightRequest.Should().BeApproximately(height, 0.001);
+    }
+
+    [Theory]
+    [InlineData(0, 400)]
+    [InlineData(400, -1)]
+    [InlineData(double.NaN, 400)]
+    [InlineData(400, double.PositiveInfinity)]
+    public void SetCanvasStageSize_IgnoresSizesFromAnUnfinishedLayout(double width, double height)
+    {
+        var sut = CreateSut();
+
+        sut.SetCanvasStageSize(width, height);
+
+        sut.CanvasWidthRequest.Should().Be(IdeogramStructureEditorViewModel.CanvasFitBox);
+    }
+
+    private const string EditCaptionJson =
+        "{\"instruction_caption\":{\"high_level_instruction\":\"make it night\"," +
+        "\"content_change_instructions\":[],\"content_that_stay_the_same\":[]," +
+        "\"style_change_instructions\":[],\"style_that_stay_the_same\":[]}}";
+
+    [Theory]
+    [InlineData(EditCaptionJson, "edit caption")]
+    [InlineData("{\"summary\":{\"caption\":\"x\"},\"items\":[]}", "format this editor does not know")]
+    public void LoadFromJson_JsonOfAnotherKind_SaysSoInsteadOfLoadingAnEmptyCaption(string json, string expected)
+    {
+        var sut = CreateSut();
+
+        sut.LoadFromJson(json);
+
+        sut.StatusMessage.Should().Contain(expected).And.NotContain("Loaded");
+        sut.StatusKind.Should().Be(StatusKind.Warning);
+        sut.HasUnsavedEdits.Should().BeFalse();
+    }
+
+    private const string BrokenJson = "{\"high_level_description\":\"a\",\"compositional_deconstruction\":{";
+    private const string WrongTypeJson =
+        "{\"compositional_deconstruction\":{\"background\":\"b\",\"elements\":[{\"type\":\"object\",\"desc\":\"x\"}]}}";
+    private const string MixedJson = "{\"instruction_caption\":{\"high_level_instruction\":\"z\"},\"high_level_description\":\"a\"}";
+    private const string UnknownElementFieldJson =
+        "{\"compositional_deconstruction\":{\"background\":\"b\",\"elements\":[{\"type\":\"obj\",\"desc\":\"x\",\"depth\":3}]}}";
+    private const string BothStylesJson =
+        "{\"high_level_description\":\"a\",\"style_description\":{\"medium\":\"m\",\"art_style\":\"x\",\"photo\":\"y\"}}";
+
+    [Theory]
+    [InlineData("a plain text prompt", 1)]
+    [InlineData(BrokenJson, 1)]
+    [InlineData(WrongTypeJson, 1)]
+    [InlineData("[1,2]", 1)]
+    [InlineData(MixedJson, 1)]
+    [InlineData(UnknownElementFieldJson, 1)]
+    [InlineData(BothStylesJson, 1)]
+    [InlineData(SampleJson, 0)]
+    [InlineData("", 0)]
+    [InlineData(null, 0)]
+    // Differences in spelling only: blanks around text, colours without # or in lower case, nulls.
+    [InlineData("{\"high_level_description\":\" a \",\"style_description\":{\"medium\":\"m\",\"photo\":\"p\",\"art_style\":null,\"color_palette\":[\"aabbcc\"]}}", 0)]
+    public async Task Apply_AsksWheneverThePromptWasNotLoadedCompletely(string? prompt, int questions)
+    {
+        var sut = CreateSut();
+        sut.LoadFromJson(prompt);
+        FillValid(sut);
+        sut.IncludeStyle = false;
+        sut.Elements.Clear();
+        var asked = 0;
+        sut.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(false); };
+
+        await sut.ApplyCommand.ExecuteAsync(null);
+
+        asked.Should().Be(questions);
+    }
+
+    [Theory]
+    [InlineData("{\"high_level_description\":null}")]
+    [InlineData("{\"high_level_description\":\"a\",\"compositional_deconstruction\":null}")]
+    [InlineData("{\"high_level_description\":\"a\",\"compositional_deconstruction\":{\"background\":null,\"elements\":null}}")]
+    [InlineData("{\"high_level_description\":\"a\",\"compositional_deconstruction\":{\"background\":\"b\",\"elements\":[null]}}")]
+    [InlineData("{\"high_level_description\":\"a\",\"style_description\":{\"medium\":null,\"color_palette\":null}}")]
+    public async Task LoadFromJson_NullFields_CountAsEmpty(string json)
+    {
+        var sut = CreateSut();
+
+        sut.LoadFromJson(json);
+
+        sut.StatusMessage.Should().StartWith("Loaded structured prompt");
+        sut.HasUnsavedEdits.Should().BeFalse();
+        (await sut.ConfirmLeaveAsync()).Should().BeTrue();
+        sut.JsonPreview.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void HasUnsavedEdits_SeesStyleTextThatIsSwitchedOff()
+    {
+        Action<IdeogramStructureEditorViewModel>[] edits =
+        [
+            s => s.Medium = "oil", s => s.Aesthetics = "x", s => s.Lighting = "x",
+            s => s.ArtStyle = "x", s => s.PhotoStyle = "x", s => s.StylePaletteText = "#112233"
+        ];
+        foreach (var edit in edits)
+        {
+            var sut = CreateSut();
+            edit(sut);
+            sut.IncludeStyle.Should().BeFalse();
+            sut.HasUnsavedEdits.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task HasUnsavedEdits_SeesAnEnrichmentNobodyAccepted()
+    {
+        var sut = CreateSut();
+        string? question = null;
+        sut.Confirm = (_, message, _, _) => { question = message; return Task.FromResult(false); };
+
+        sut.HasEnrichPreview = true;
+
+        sut.HasUnsavedEdits.Should().BeTrue();
+        await sut.ConfirmLeaveAsync();
+        question.Should().Contain("Enrich");
+
+        sut.DiscardEnrichCommand.Execute(null);
+        sut.HasUnsavedEdits.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("{\"a\":1,\"a\":2}")]
+    [InlineData("{\"instruction_caption\":{},\"instruction_caption\":{}}")]
+    [InlineData("{\"high_level_description\":\"a\",\"high_level_description\":\"b\"}")]
+    public async Task LoadFromJson_RepeatedKey_WarnsAndApplyAsks(string json)
+    {
+        var sut = CreateSut();
+
+        sut.LoadFromJson(json);
+
+        sut.StatusKind.Should().Be(StatusKind.Warning);
+        FillValid(sut);
+        var asked = 0;
+        sut.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(false); };
+        await sut.ApplyCommand.ExecuteAsync(null);
+        asked.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Apply_OverAnEditCaption_AsksFirst(bool agree)
+    {
+        var sut = CreateSut();
+        sut.LoadFromJson(EditCaptionJson);
+        FillValid(sut);
+        var asked = 0;
+        sut.Confirm = (_, _, _, _) => { asked++; return Task.FromResult(agree); };
+
+        await sut.ApplyCommand.ExecuteAsync(null);
+
+        asked.Should().Be(1);
+        sut.HasUnsavedEdits.Should().Be(!agree, "a refused Apply writes nothing, so the edits are still pending");
+    }
+
+    [Fact]
+    public async Task Apply_OverACaptionTheEditorLoaded_DoesNotAsk()
+    {
+        var sut = CreateSut();
+        sut.LoadFromJson(SampleJson);
+        sut.Background = "red sky";
+        var asked = false;
+        sut.Confirm = (_, _, _, _) => { asked = true; return Task.FromResult(false); };
+
+        await sut.ApplyCommand.ExecuteAsync(null);
+
+        asked.Should().BeFalse();
+        sut.HasUnsavedEdits.Should().BeFalse();
+    }
+
+    [Fact]
+    public void HasUnsavedEdits_FollowsTheCaption_NotTheSelection()
+    {
+        var sut = CreateSut();
+        sut.HasUnsavedEdits.Should().BeFalse("a new editor has nothing to lose");
+
+        sut.LoadFromJson(SampleJson);
+        sut.SelectedElement = sut.Elements[1];
+        sut.HasUnsavedEdits.Should().BeFalse("loading and selecting change nothing");
+
+        sut.Elements[0].XMin += 10;
+        sut.HasUnsavedEdits.Should().BeTrue();
+
+        sut.Elements[0].XMin -= 10;
+        sut.HasUnsavedEdits.Should().BeFalse("the edit was undone by hand");
+    }
+
+    [Fact]
+    public async Task ConfirmLeave_AsksOnlyWithUnsavedEdits_AndWithoutADialogStays()
+    {
+        var sut = CreateSut();
+        sut.LoadFromJson(SampleJson);
+        (await sut.ConfirmLeaveAsync()).Should().BeTrue("nothing changed");
+
+        sut.Background = "red sky";
+        (await sut.ConfirmLeaveAsync()).Should().BeFalse("nobody could be asked");
+
+        sut.Confirm = (_, _, _, _) => Task.FromResult(true);
+        (await sut.ConfirmLeaveAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsSelected_IsTrueOnExactlyTheSelectedElement()
+    {
+        var sut = CreateSut();
+        ElementItemViewModel[] Highlighted() => [.. sut.Elements.Where(e => e.IsSelected)];
+
+        sut.AddObjElementCommand.Execute(null);
+        sut.AddTextElementCommand.Execute(null);
+        Highlighted().Should().Equal([sut.Elements[1]], "a new element takes over the selection");
+
+        sut.SelectedElement = sut.Elements[0];
+        Highlighted().Should().Equal(sut.Elements[0]);
+
+        sut.DeleteSelectedElementCommand.Execute(null);
+        Highlighted().Should().Equal(sut.SelectedElement);
+
+        sut.SelectedElement = null;
+        Highlighted().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SaveToFile_CountsAsSaved()
+    {
+        _fileService.Setup(f => f.SaveAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("x.json");
+        var sut = FillValid(CreateSut());
+
+        await sut.SaveToFileCommand.ExecuteAsync(null);
+
+        sut.HasUnsavedEdits.Should().BeFalse();
     }
 
     [Fact]

@@ -14,7 +14,10 @@ public partial class IdeogramStructureEditorPage
     private string? _pendingJson;
     private string? _pendingResolution;
     private bool _loaded;
-    private WorkspaceLayoutMode _workspaceLayoutMode = WorkspaceLayoutMode.Wide;
+    // The shell this page listens to while it is on the navigation stack.
+    private Shell? _guardedShell;
+    // Null until the first layout, so the first size always applies a layout.
+    private WorkspaceLayoutMode? _workspaceLayoutMode;
 
     private enum WorkspaceLayoutMode { Wide, Medium, Narrow }
 
@@ -24,6 +27,9 @@ public partial class IdeogramStructureEditorPage
         _viewModel = viewModel;
         _logger = logger;
         BindingContext = viewModel;
+        viewModel.Confirm = (title, message, accept, cancel) =>
+            // On the shell, not this page: the question may come up while another page is in front.
+            Shell.Current.DisplayAlertAsync(title, message, accept, cancel);
 
         // The drawable pulls boxes lazily on every draw, so the VM only has to say
         // "something changed" and the page maps that to an Invalidate().
@@ -52,6 +58,7 @@ public partial class IdeogramStructureEditorPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        StartLeaveGuard();
         // Fill the Ollama model picker without a manual Refresh (idempotent, once per session).
         // Ahead of the _loaded gate: the picker is worth filling on every appearance.
         if (_viewModel.Generator is { } generator) _ = generator.Settings.EnsureOllamaModelsLoadedAsync();
@@ -71,6 +78,54 @@ public partial class IdeogramStructureEditorPage
             _logger.LogError(ex, "IdeogramStructureEditorPage.{Op}", "OnAppearing");
         }
         StructureCanvas.Invalidate();
+    }
+
+    // The guard outlives OnDisappearing on purpose: with the gallery or the mutation page in front,
+    // a jump to the main page still closes this editor. It ends when the page leaves the stack.
+    private void StartLeaveGuard()
+    {
+        if (_guardedShell is not null) return;
+        _guardedShell = Shell.Current;
+        _guardedShell.Navigating += OnShellNavigating;
+        _guardedShell.Navigated += OnShellNavigated;
+    }
+
+    private void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
+    {
+        // The stack, not e.Current: after a jump from another section the location still names the
+        // editor although it is gone.
+        if (_guardedShell is not { } shell
+            || shell.Items.SelectMany(item => item.Items).Any(section => section.Stack.Contains(this)))
+            return;
+
+        shell.Navigating -= OnShellNavigating;
+        shell.Navigated -= OnShellNavigated;
+        _guardedShell = null;
+    }
+
+    private async void OnShellNavigating(object? sender, ShellNavigatingEventArgs e)
+    {
+        if (!e.CanCancel || !EditorCloseRule.Closes(
+                e.Source, e.Current?.Location.OriginalString, e.Target?.Location.OriginalString, "ideogram-editor"))
+            return;
+
+        ShellNavigatingDeferral? deferral = null;
+        try
+        {
+            if (!_viewModel.HasUnsavedEdits) return;
+
+            deferral = e.GetDeferral();
+            if (!await _viewModel.ConfirmLeaveAsync()) e.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "IdeogramStructureEditorPage.{Op}", "ConfirmLeave");
+            e.Cancel();
+        }
+        finally
+        {
+            deferral?.Complete();
+        }
     }
 
     // Code-behind for the swatch taps, mirroring MainPage.OnRemoveImageClicked: command
@@ -136,23 +191,31 @@ public partial class IdeogramStructureEditorPage
 
     private void OnCanvasStageSizeChanged(object? sender, EventArgs e)
     {
-        if (sender is not VisualElement stage || stage.Width <= 0 || stage.Height <= 0) return;
-
-        const double horizontalPaddingAndBreathingRoom = 56;
-        const double verticalChrome = 150;
-        var fitBox = Math.Min(stage.Width - horizontalPaddingAndBreathingRoom, stage.Height - verticalChrome);
-        _viewModel.SetCanvasFitBox(fitBox);
+        if (sender is VisualElement stage) _viewModel.SetCanvasStageSize(stage.Width, stage.Height);
     }
 
     private void OnWorkspaceSizeChanged(object? sender, EventArgs e)
     {
-        if (WorkspaceGrid.Width <= 0) return;
+        var width = WorkspaceScroll.Width;
+        if (width <= 0 || WorkspaceScroll.Height <= 0) return;
 
-        var mode = WorkspaceGrid.Width >= 1180
+        var mode = width >= 1180
             ? WorkspaceLayoutMode.Wide
-            : WorkspaceGrid.Width >= 720
+            : width >= 720
                 ? WorkspaceLayoutMode.Medium
                 : WorkspaceLayoutMode.Narrow;
+
+        // Below this height the canvas would get too little of the stage to draw on, so the
+        // workspace keeps the height and scrolls instead.
+        var minimumHeight = mode switch
+        {
+            WorkspaceLayoutMode.Wide => 380,
+            WorkspaceLayoutMode.Medium => 560,
+            _ => 860
+        };
+        WorkspaceGrid.HeightRequest = Math.Max(WorkspaceScroll.Height, minimumHeight);
+
+        if (mode == WorkspaceLayoutMode.Wide) SetWideColumns();
         if (mode == _workspaceLayoutMode) return;
 
         _workspaceLayoutMode = mode;
@@ -170,13 +233,19 @@ public partial class IdeogramStructureEditorPage
         }
     }
 
+    // The side panes widen with the window up to a readable width; the canvas gets all the rest.
+    // The lower limit is the OutputPane's MinimumWidthRequest.
+    private void SetWideColumns()
+    {
+        var side = new GridLength(Math.Clamp(Math.Round(WorkspaceScroll.Width * 0.23), 340, 480));
+        if (WorkspaceGrid.ColumnDefinitions.Count == 3 && WorkspaceGrid.ColumnDefinitions[0].Width == side
+            && WorkspaceGrid.ColumnDefinitions[2].Width == side)
+            return;
+        SetColumns(side, GridLength.Star, side);
+    }
+
     private void ApplyWideWorkspace()
     {
-        // Proportional columns so the inspector/output panes widen with the window instead
-        // of staying pinned to a narrow fixed width; the canvas is centred in its pane so a
-        // star centre column is fine. MinimumWidthRequest on the panes (XAML) stops them
-        // collapsing before the Narrow breakpoint takes over.
-        SetColumns(new GridLength(1.3, GridUnitType.Star), new GridLength(1.6, GridUnitType.Star), new GridLength(1.3, GridUnitType.Star));
         SetRows(new GridLength(1, GridUnitType.Star));
         WorkspaceGrid.ColumnSpacing = 16;
         WorkspaceGrid.RowSpacing = 16;
@@ -189,7 +258,7 @@ public partial class IdeogramStructureEditorPage
     private void ApplyMediumWorkspace()
     {
         SetColumns(new GridLength(1, GridUnitType.Star), new GridLength(1.4, GridUnitType.Star));
-        SetRows(new GridLength(1, GridUnitType.Star), new GridLength(300));
+        SetRows(new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star));
         WorkspaceGrid.ColumnSpacing = 16;
         WorkspaceGrid.RowSpacing = 16;
 
@@ -201,7 +270,7 @@ public partial class IdeogramStructureEditorPage
     private void ApplyNarrowWorkspace()
     {
         SetColumns(new GridLength(1, GridUnitType.Star));
-        SetRows(new GridLength(340), new GridLength(1, GridUnitType.Star), new GridLength(280));
+        SetRows(new GridLength(1, GridUnitType.Star), new GridLength(1.3, GridUnitType.Star), new GridLength(0.7, GridUnitType.Star));
         WorkspaceGrid.ColumnSpacing = 0;
         WorkspaceGrid.RowSpacing = 16;
 
