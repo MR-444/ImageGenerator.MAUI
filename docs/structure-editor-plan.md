@@ -9,7 +9,7 @@ Before each phase is committed: the full test suite passes, and an OpenCodeRevie
 |---|---|---|
 | 1 | Repairs + safe package updates | done 2026-12-24 |
 | 2 | Background image behind the boxes (gallery first) | done 2026-12-24; input / local image parked |
-| 3 | Better drawing | in progress |
+| 3 | Better drawing | done 2026-12-24 |
 | 4 | MOSS-Image as a second format | open |
 | ~~5~~ | ~~Krea-2 BBOX~~ | dropped 2026-12-24: the krea2-turbo-bbox finetune is not used |
 
@@ -169,8 +169,18 @@ Result:
 
 ## Phase 3: better drawing
 
-Draw boxes with the mouse, edge handles, undo/redo, duplicate, reorder, arrow keys, selecting covered
-boxes.
+- [x] Dragging on empty canvas draws a box. "Draw" above the canvas picks object or text (default object).
+      Less than 10 px or 20 grid units on a side is a stray click. Shift draws over other boxes.
+- [x] Handles in the middle of the edges, where the edge is at least 42 px long.
+- [x] Undo/redo (buttons, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) of every caption field and element, 100 steps. A drag,
+      a stretch of typing and a held arrow key are one step each. Picture and resolution are not part of it.
+- [x] Duplicate (Ctrl+D), Forward and Backward. The list order is the drawing order, the last one on top.
+- [x] Covered boxes: clicking the same place again selects the box below; a drag moves the selected box even
+      when others cover it. Its frame and handles are drawn on top of everything.
+- [x] Arrow keys move the box by 1, with Shift by 10, while the canvas has the focus. Delete works on the
+      canvas and in the list. In a text field every key belongs to the field, Ctrl+Z included.
+- [x] Line breaks are always \n in the editor: WinUI's text box writes \r back, which counted as an edit.
+- [x] An accepted enrichment follows its elements when the list was reordered meanwhile.
 
 ## Phase 4: MOSS-Image
 

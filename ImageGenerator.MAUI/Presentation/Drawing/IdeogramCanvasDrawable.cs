@@ -14,6 +14,9 @@ public sealed class IdeogramCanvasDrawable : IDrawable
 {
     public Func<IReadOnlyList<CanvasBox>>? BoxesProvider { get; set; }
 
+    /// <summary>The box being drawn right now, if any.</summary>
+    public Func<int[]?>? DraftProvider { get; set; }
+
     /// <summary>True while a picture lies underneath: a fainter grid, and labels on a light plate.</summary>
     public Func<bool>? HasPicture { get; set; }
 
@@ -58,6 +61,20 @@ public sealed class IdeogramCanvasDrawable : IDrawable
         canvas.StrokeSize = 2;
         canvas.DrawRectangle(0, 0, width, height);
 
+        DrawBoxes(canvas, width, height, onPicture);
+
+        if (DraftProvider?.Invoke() is { Length: 4 } draft)
+        {
+            canvas.StrokeColor = SelectedStroke;
+            canvas.StrokeSize = 2;
+            canvas.StrokeDashPattern = [4, 3];
+            canvas.DrawRectangle(CanvasCoordinateMapper.BboxToRect(draft, width, height));
+            canvas.StrokeDashPattern = null;
+        }
+    }
+
+    private void DrawBoxes(ICanvas canvas, float width, float height, bool onPicture)
+    {
         var boxes = BoxesProvider?.Invoke();
         if (boxes is null) return;
 
@@ -74,8 +91,6 @@ public sealed class IdeogramCanvasDrawable : IDrawable
             canvas.StrokeSize = box.IsSelected ? 3 : 1.5f;
             canvas.DrawRectangle(rect);
 
-            if (box.IsSelected) DrawResizeHandles(canvas, rect);
-
             var label = box.Label.Length > MaxLabelLength ? box.Label[..MaxLabelLength] + "…" : box.Label;
             if (onPicture)
             {
@@ -87,23 +102,22 @@ public sealed class IdeogramCanvasDrawable : IDrawable
             canvas.DrawString(label, rect.X + 4, rect.Y + 2, Math.Max(rect.Width - 8, 10), 16,
                 HorizontalAlignment.Left, VerticalAlignment.Top);
         }
+
+        // Once more on top of everything, so a covered box shows where it is and can be resized.
+        if (boxes.FirstOrDefault(b => b.IsSelected && b.Bbox.Length == 4) is not { } selected) return;
+        var frame = CanvasCoordinateMapper.BboxToRect(selected.Bbox, width, height);
+        canvas.StrokeColor = SelectedStroke;
+        canvas.StrokeSize = 3;
+        canvas.DrawRectangle(frame);
+        DrawResizeHandles(canvas, frame);
     }
 
-    /// <summary>Filled squares on the four corners of the selected box — the resize affordance.</summary>
+    /// <summary>Filled squares on the handles of the selected box — the resize affordance.</summary>
     private static void DrawResizeHandles(ICanvas canvas, RectF rect)
     {
         canvas.FillColor = SelectedStroke;
         const float half = HandleDrawSize / 2;
-        Span<PointF> corners =
-        [
-            new PointF(rect.Left, rect.Top),
-            new PointF(rect.Right, rect.Top),
-            new PointF(rect.Left, rect.Bottom),
-            new PointF(rect.Right, rect.Bottom)
-        ];
-        foreach (var corner in corners)
-        {
-            canvas.FillRectangle(corner.X - half, corner.Y - half, HandleDrawSize, HandleDrawSize);
-        }
+        foreach (var (_, at) in CanvasCoordinateMapper.HandlesOf(rect))
+            canvas.FillRectangle(at.X - half, at.Y - half, HandleDrawSize, HandleDrawSize);
     }
 }

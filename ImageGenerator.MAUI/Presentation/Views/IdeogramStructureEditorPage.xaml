@@ -220,9 +220,29 @@
                                         Margin="0,0,8,8"
                                         IsEnabled="{Binding HasSelectedElement}"
                                         AutomationId="EditorDeleteElementButton" />
+                                <Button Text="Duplicate"
+                                        Command="{Binding DuplicateSelectedElementCommand}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Margin="0,0,8,8"
+                                        ToolTipProperties.Text="Ctrl+D"
+                                        AutomationId="EditorDuplicateButton" />
+                                <Button Text="Forward"
+                                        Command="{Binding BringForwardCommand}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Margin="0,0,8,8"
+                                        ToolTipProperties.Text="Bring the selected element one step to the front"
+                                        AutomationId="EditorBringForwardButton" />
+                                <Button Text="Backward"
+                                        Command="{Binding SendBackwardCommand}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Margin="0,0,8,8"
+                                        ToolTipProperties.Text="Send the selected element one step to the back"
+                                        AutomationId="EditorSendBackwardButton" />
                             </FlexLayout>
+                            <Label Text="The last element lies on top." Style="{StaticResource HelperText}" />
 
-                            <CollectionView ItemsSource="{Binding Elements}"
+                            <CollectionView x:Name="ElementsList"
+                                            ItemsSource="{Binding Elements}"
                                             SelectionMode="Single"
                                             SelectedItem="{Binding SelectedElement, Mode=TwoWay}"
                                             MaximumHeightRequest="180"
@@ -351,12 +371,20 @@
                     VerticalOptions="Fill"
                     HorizontalOptions="Fill">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                         <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                             <Label Text="Canvas stage" Style="{StaticResource CardTitle}" />
                             <Label Text="{Binding CanvasNote}" Style="{StaticResource HelperText}" />
                         </VerticalStackLayout>
                         <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                            <Label Text="Draw" Style="{StaticResource FieldLabel}" />
+                            <Picker ItemsSource="{Binding NewBoxTypes}"
+                                    SelectedItem="{Binding NewBoxType}"
+                                    WidthRequest="100"
+                                    SemanticProperties.Description="What a box drawn on the canvas becomes"
+                                    AutomationId="EditorNewBoxTypePicker" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center">
                             <Label Text="{Binding ResolutionPickerTitle}" Style="{StaticResource FieldLabel}" />
                             <Picker ItemsSource="{Binding ResolutionOptions}"
                                     SelectedItem="{Binding SelectedResolution}"
@@ -407,8 +435,9 @@
                                     Style="{StaticResource SecondaryButton}"
                                     AutomationId="EditorRemovePictureButton" />
                         </Grid>
-                        <Label Text="Drag boxes to move them; drag red handles to resize."
+                        <Label Text="Drag on empty canvas to draw a box; hold Shift to draw over others. Click again to reach the box below. Arrow keys move the box, with Shift faster."
                                Style="{StaticResource HelperText}"
+                               HorizontalTextAlignment="Center"
                                HorizontalOptions="Center" />
                     </VerticalStackLayout>
                 </Grid>
@@ -575,6 +604,18 @@
                         Margin="0,0,8,6"
                         SemanticProperties.Description="Validate and write the compact JSON into the generator's prompt box"
                         AutomationId="EditorApplyButton" />
+                <Button Text="Undo"
+                        Command="{Binding UndoCommand}"
+                        Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,6"
+                        ToolTipProperties.Text="Ctrl+Z"
+                        AutomationId="EditorUndoButton" />
+                <Button Text="Redo"
+                        Command="{Binding RedoCommand}"
+                        Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,6"
+                        ToolTipProperties.Text="Ctrl+Y"
+                        AutomationId="EditorRedoButton" />
                 <Button Text="Mutate..."
                         Command="{Binding MutateCommand}"
                         Style="{StaticResource SecondaryButton}"

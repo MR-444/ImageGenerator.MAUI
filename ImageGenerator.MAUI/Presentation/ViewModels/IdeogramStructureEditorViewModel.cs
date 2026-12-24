@@ -83,6 +83,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
 
         Elements.CollectionChanged += OnElementsChanged;
         MarkSaved();
+        StartHistory();
     }
 
     // --- Unsaved edits ---------------------------------------------------------------------
@@ -141,13 +142,27 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
 
     public string ResolutionPickerTitle => IsAspectRatioMode ? "Aspect ratio" : "Target resolution";
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(JsonPreview))]
     private string _highLevelDescription = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(JsonPreview))]
+    public string HighLevelDescription
+    {
+        get => _highLevelDescription;
+        set
+        {
+            if (SetProperty(ref _highLevelDescription, LineBreaks.Normalize(value))) OnPropertyChanged(nameof(JsonPreview));
+        }
+    }
+
     private string _background = string.Empty;
+
+    public string Background
+    {
+        get => _background;
+        set
+        {
+            if (SetProperty(ref _background, LineBreaks.Normalize(value))) OnPropertyChanged(nameof(JsonPreview));
+        }
+    }
 
     // Style card. IncludeStyle gates whether style_description is emitted at all; IsPhoto
     // swaps which of the mutually exclusive art_style / photo fields is editable + emitted.
@@ -263,6 +278,8 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     // The validated candidate behind the preview; descs are copied off it on Accept. Kept typed
     // (not serialized) so Accept can line elements up by index without a re-parse.
     private V4JsonPrompt? _enrichCandidate;
+    // The elements the run was asked about. The list may be reordered before the answer is accepted.
+    private ElementItemViewModel[] _enrichTargets = [];
     private CancellationTokenSource? _enrichCts;
 
     // --- Target resolution / canvas shape -------------------------------------------------
@@ -483,8 +500,11 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             SetStatus($"Style palette is full ({StyleDescription.MaxPaletteColors} colors max).", StatusKind.Warning);
             return;
         }
-        StylePaletteText = PaletteSwatches.Append(StylePaletteText, PickerHex);
-        IncludeStyle = true; // a palette only ships inside style_description
+        AsOneStep(() =>
+        {
+            StylePaletteText = PaletteSwatches.Append(StylePaletteText, PickerHex);
+            IncludeStyle = true; // a palette only ships inside style_description
+        });
     }
 
     [RelayCommand]
@@ -519,6 +539,8 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     {
         if (oldValue is not null) oldValue.IsSelected = false;
         if (newValue is not null) newValue.IsSelected = true;
+        RememberSelection();
+        NotifyElementCommands();
         CanvasInvalidated?.Invoke();
     }
 
@@ -529,12 +551,15 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             foreach (ElementItemViewModel item in e.OldItems) item.PropertyChanged -= OnElementItemChanged;
         if (e.NewItems is not null)
             foreach (ElementItemViewModel item in e.NewItems) item.PropertyChanged += OnElementItemChanged;
+        RecordChange(null);
+        NotifyElementCommands();
         OnPropertyChanged(nameof(JsonPreview));
         CanvasInvalidated?.Invoke();
     }
 
     private void OnElementItemChanged(object? sender, PropertyChangedEventArgs e)
     {
+        RecordChange((sender, e.PropertyName));
         OnPropertyChanged(nameof(JsonPreview));
         CanvasInvalidated?.Invoke();
     }
@@ -549,6 +574,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     {
         LoadCaption(json);
         MarkSaved();
+        StartHistory();
     }
 
     private void LoadCaption(string? json)
@@ -630,167 +656,6 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     };
 
     public string JsonPreview => V4JsonPromptSerializer.Serialize(BuildModel(), indented: true);
-
-    /// <summary>Snapshot for the drawable; pulled on every draw via the BoxesProvider hook.</summary>
-    public IReadOnlyList<CanvasBox> BuildCanvasBoxes() =>
-    (CanvasBox[])[
-        .. Elements
-            .Where(e => e.HasBbox)
-            .Select(e => new CanvasBox(
-                [e.YMin, e.XMin, e.YMax, e.XMax],
-                e.Summary,
-                e.IsText,
-                ReferenceEquals(e, SelectedElement)))
-    ];
-
-    // --- Canvas gestures (Phase 2: drag-move + corner-resize) ------------------------------
-    // The page maps GraphicsView Start/Drag/End/CancelInteraction onto these three methods;
-    // all state and math live here so the gestures are unit-testable without MAUI.
-
-    /// <summary>Pointer-to-handle hit radius in pixels (pixel space so the AR can't stretch it).</summary>
-    private const float HandleTouchRadius = 14f;
-
-    /// <summary>Smallest box edge a resize can produce, in grid units.</summary>
-    public const int MinBoxSize = 20;
-
-    private enum CanvasGesture { None, Move, Resize }
-
-    private CanvasGesture _gesture = CanvasGesture.None;
-    private ElementItemViewModel? _gestureTarget;
-    private BboxCorner _resizeCorner;
-    // Move: pointer grid position minus the box's min corner at press time, so the box
-    // follows the grab point instead of jumping its origin onto the pointer.
-    private int _grabOffsetX;
-    private int _grabOffsetY;
-
-    /// <summary>
-    /// Press: a corner handle of the SELECTED box wins first (so handles stay grabbable over
-    /// an overlapping box's body) and begins a resize; otherwise the topmost (last-added)
-    /// containing box is selected and begins a move; empty canvas keeps the selection.
-    /// </summary>
-    public void CanvasPointerPressed(float pixelX, float pixelY, float canvasWidth, float canvasHeight)
-    {
-        if (SelectedElement is { HasBbox: true } selected
-            && CanvasCoordinateMapper.HitCorner(
-                [selected.YMin, selected.XMin, selected.YMax, selected.XMax],
-                pixelX, pixelY, canvasWidth, canvasHeight, HandleTouchRadius) is { } corner)
-        {
-            _gesture = CanvasGesture.Resize;
-            _gestureTarget = selected;
-            _resizeCorner = corner;
-            return;
-        }
-
-        var gridX = CanvasCoordinateMapper.PixelsToGrid(pixelX, canvasWidth);
-        var gridY = CanvasCoordinateMapper.PixelsToGrid(pixelY, canvasHeight);
-
-        var hit = Elements
-            .Where(e => e.HasBbox)
-            .LastOrDefault(e => CanvasCoordinateMapper.BboxContains([e.YMin, e.XMin, e.YMax, e.XMax], gridX, gridY));
-
-        if (hit is null) return;
-
-        SelectedElement = hit;
-        _gesture = CanvasGesture.Move;
-        _gestureTarget = hit;
-        _grabOffsetX = gridX - hit.XMin;
-        _grabOffsetY = gridY - hit.YMin;
-    }
-
-    /// <summary>
-    /// Drag: moves or resizes the gesture target. A no-op without an active press — some
-    /// platforms surface drag events without one, and stale drags after release must die.
-    /// </summary>
-    public void CanvasPointerDragged(float pixelX, float pixelY, float canvasWidth, float canvasHeight)
-    {
-        if (_gesture == CanvasGesture.None || _gestureTarget is null) return;
-
-        var gridX = CanvasCoordinateMapper.PixelsToGrid(pixelX, canvasWidth);
-        var gridY = CanvasCoordinateMapper.PixelsToGrid(pixelY, canvasHeight);
-        var target = _gestureTarget;
-
-        if (_gesture == CanvasGesture.Move)
-        {
-            // Preserve the size exactly; clamp the box as a whole onto the grid.
-            var boxWidth = target.XMax - target.XMin;
-            var boxHeight = target.YMax - target.YMin;
-            var newXMin = Math.Clamp(gridX - _grabOffsetX, 0, V4JsonPrompt.CanvasSize - boxWidth);
-            var newYMin = Math.Clamp(gridY - _grabOffsetY, 0, V4JsonPrompt.CanvasSize - boxHeight);
-            // Order matters: when moving right/down, write the max first so min/max never
-            // momentarily invert for the live canvas + sliders.
-            if (newXMin >= target.XMin) { target.XMax = newXMin + boxWidth; target.XMin = newXMin; }
-            else { target.XMin = newXMin; target.XMax = newXMin + boxWidth; }
-            if (newYMin >= target.YMin) { target.YMax = newYMin + boxHeight; target.YMin = newYMin; }
-            else { target.YMin = newYMin; target.YMax = newYMin + boxHeight; }
-            return;
-        }
-
-        // Resize: the dragged corner follows the pointer; the opposite corner stays pinned.
-        // Clamps enforce the grid bounds and a minimum edge so corners can't cross over.
-        // The Min/Max guards keep the clamp ranges valid for hand-authored boxes that are
-        // already smaller than MinBoxSize or pinned at a grid edge.
-        var maxForYMin = Math.Max(0, target.YMax - MinBoxSize);
-        var maxForXMin = Math.Max(0, target.XMax - MinBoxSize);
-        var minForYMax = Math.Min(V4JsonPrompt.CanvasSize, target.YMin + MinBoxSize);
-        var minForXMax = Math.Min(V4JsonPrompt.CanvasSize, target.XMin + MinBoxSize);
-        switch (_resizeCorner)
-        {
-            case BboxCorner.TopLeft:
-                target.YMin = Math.Clamp(gridY, 0, maxForYMin);
-                target.XMin = Math.Clamp(gridX, 0, maxForXMin);
-                break;
-            case BboxCorner.TopRight:
-                target.YMin = Math.Clamp(gridY, 0, maxForYMin);
-                target.XMax = Math.Clamp(gridX, minForXMax, V4JsonPrompt.CanvasSize);
-                break;
-            case BboxCorner.BottomLeft:
-                target.YMax = Math.Clamp(gridY, minForYMax, V4JsonPrompt.CanvasSize);
-                target.XMin = Math.Clamp(gridX, 0, maxForXMin);
-                break;
-            case BboxCorner.BottomRight:
-                target.YMax = Math.Clamp(gridY, minForYMax, V4JsonPrompt.CanvasSize);
-                target.XMax = Math.Clamp(gridX, minForXMax, V4JsonPrompt.CanvasSize);
-                break;
-        }
-    }
-
-    /// <summary>Release/cancel: ends the active gesture (subsequent drags are no-ops).</summary>
-    public void CanvasPointerReleased()
-    {
-        _gesture = CanvasGesture.None;
-        _gestureTarget = null;
-    }
-
-    [RelayCommand]
-    private void AddObjElement() => AddElement(Element.ObjType);
-
-    [RelayCommand]
-    private void AddTextElement() => AddElement(Element.TextType);
-
-    private void AddElement(string type)
-    {
-        // Stagger default boxes so consecutive adds don't stack invisibly on top of each other.
-        var offset = Math.Min(Elements.Count * 40, 200);
-        var item = new ElementItemViewModel(type)
-        {
-            HasBbox = true,
-            YMin = 250 + offset,
-            XMin = 250 + offset,
-            YMax = Math.Min(750 + offset, V4JsonPrompt.CanvasSize),
-            XMax = Math.Min(750 + offset, V4JsonPrompt.CanvasSize)
-        };
-        Elements.Add(item);
-        SelectedElement = item;
-    }
-
-    [RelayCommand]
-    private void DeleteSelectedElement()
-    {
-        if (SelectedElement is null) return;
-        var index = Elements.IndexOf(SelectedElement);
-        Elements.Remove(SelectedElement);
-        SelectedElement = Elements.Count > 0 ? Elements[Math.Min(index, Elements.Count - 1)] : null;
-    }
 
     /// <summary>
     /// Validate → serialize compact → write straight into the singleton generator VM, then pop.
@@ -908,6 +773,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
         }
 
         ClearEnrichPreview();
+        ElementItemViewModel[] asked = [.. Elements];
         IsEnriching = true;
         _enrichCts = new CancellationTokenSource();
         try
@@ -924,6 +790,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
             }
 
             _enrichCandidate = result.Prompt;
+            _enrichTargets = asked;
             BuildEnrichPreview(model, result.Prompt);
             HasEnrichPreview = EnrichPreview.Count > 0;
             SetStatus(HasEnrichPreview
@@ -951,9 +818,9 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     private void CancelEnrich() => _enrichCts?.Cancel();
 
     /// <summary>
-    /// Apply the staged enrichment: copy ONLY the new descs onto the live elements, in order. Bbox,
-    /// text, palette and selection are untouched; the service's preservation gate guarantees the
-    /// element lists line up index-for-index. Setting Desc fires CanvasInvalidated through the
+    /// Apply the staged enrichment: copy ONLY the new descs onto the elements the run was asked about.
+    /// Bbox, text, palette and selection are untouched; the service's preservation gate guarantees its
+    /// answer lines up with them index-for-index. Setting Desc fires CanvasInvalidated through the
     /// per-item change subscription.
     /// </summary>
     [RelayCommand]
@@ -961,9 +828,11 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     {
         if (_enrichCandidate?.CompositionalDeconstruction.Elements is not { } enriched) return;
 
-        var count = Math.Min(Elements.Count, enriched.Count);
-        for (var i = 0; i < count; i++)
-            Elements[i].Desc = enriched[i].Desc ?? string.Empty;
+        AsOneStep(() =>
+        {
+            foreach (var (item, answer) in _enrichTargets.Zip(enriched))
+                item.Desc = answer.Desc ?? string.Empty;
+        });
 
         ClearEnrichPreview();
         SetStatus("Applied the enriched descriptions.", StatusKind.Success);
@@ -990,6 +859,7 @@ public partial class IdeogramStructureEditorViewModel : ObservableObject, IStatu
     private void ClearEnrichPreview()
     {
         _enrichCandidate = null;
+        _enrichTargets = [];
         EnrichPreview.Clear();
         HasEnrichPreview = false;
     }

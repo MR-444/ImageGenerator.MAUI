@@ -356,11 +356,6 @@ public class IdeogramStructureEditorViewModelTests
         var box = sut.Elements[0];
         (box.XMin, box.XMax, box.YMin, box.YMax).Should().Be((200, 400, 100, 300));
 
-        // Press on empty canvas: still no gesture.
-        sut.CanvasPointerPressed(470, 470, 480, 480);
-        sut.CanvasPointerDragged(240, 240, 480, 480);
-        (box.XMin, box.XMax, box.YMin, box.YMax).Should().Be((200, 400, 100, 300));
-
         // Genuine move, then release: a stale drag afterwards must change nothing.
         sut.CanvasPointerPressed(144, 96, 480, 480);
         sut.CanvasPointerReleased();

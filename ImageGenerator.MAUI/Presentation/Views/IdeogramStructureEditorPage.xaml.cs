@@ -2,6 +2,13 @@ using ImageGenerator.MAUI.Presentation.Common;
 using ImageGenerator.MAUI.Presentation.Drawing;
 using ImageGenerator.MAUI.Presentation.ViewModels;
 using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using BringIntoViewRequestedEventArgs = Microsoft.UI.Xaml.BringIntoViewRequestedEventArgs;
+using DependencyObject = Microsoft.UI.Xaml.DependencyObject;
+using FocusState = Microsoft.UI.Xaml.FocusState;
+using UIElement = Microsoft.UI.Xaml.UIElement;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace ImageGenerator.MAUI.Presentation.Views;
 
@@ -23,6 +30,7 @@ public partial class IdeogramStructureEditorPage
 
     public IdeogramStructureEditorPage(IdeogramStructureEditorViewModel viewModel, ILogger<IdeogramStructureEditorPage> logger)
     {
+        _canvasPressedHandler = OnCanvasPressed;
         InitializeComponent();
         _viewModel = viewModel;
         _logger = logger;
@@ -36,8 +44,11 @@ public partial class IdeogramStructureEditorPage
         StructureCanvas.Drawable = new IdeogramCanvasDrawable
         {
             BoxesProvider = viewModel.BuildCanvasBoxes,
+            DraftProvider = () => viewModel.DraftBox,
             HasPicture = () => viewModel.HasPicture
         };
+        StructureCanvas.HandlerChanged += OnCanvasHandlerChanged;
+        HandlerChanged += OnPageHandlerChanged;
         viewModel.CanvasInvalidated += () => StructureCanvas.Invalidate();
     }
 
@@ -315,7 +326,7 @@ public partial class IdeogramStructureEditorPage
         var touch = e.Touches[0];
 
         _viewModel.CanvasPointerPressed(touch.X, touch.Y,
-            (float)StructureCanvas.Width, (float)StructureCanvas.Height);
+            (float)StructureCanvas.Width, (float)StructureCanvas.Height, drawOver: IsDown(VirtualKey.Shift));
     }
 
     private void OnCanvasDragInteraction(object? sender, TouchEventArgs e)
@@ -331,5 +342,86 @@ public partial class IdeogramStructureEditorPage
         _viewModel.CanvasPointerReleased();
 
     private void OnCanvasCancelInteraction(object? sender, EventArgs e) =>
-        _viewModel.CanvasPointerReleased();
+        _viewModel.CanvasPointerCancelled();
+
+    // --- Keyboard --------------------------------------------------------------------------
+
+    private readonly PointerEventHandler _canvasPressedHandler;
+    private Microsoft.UI.Xaml.Controls.Control? _platformCanvas;
+    private UIElement? _platformRoot;
+
+    // The canvas takes the keyboard focus when it is pressed, so arrow keys belong to it and not to
+    // whatever had the focus before.
+    private void OnCanvasHandlerChanged(object? sender, EventArgs e)
+    {
+        if (_platformCanvas is not null)
+        {
+            _platformCanvas.RemoveHandler(UIElement.PointerPressedEvent, _canvasPressedHandler);
+            _platformCanvas.BringIntoViewRequested -= OnCanvasBringIntoViewRequested;
+        }
+
+        _platformCanvas = StructureCanvas.Handler?.PlatformView as Microsoft.UI.Xaml.Controls.Control;
+        if (_platformCanvas is null) return;
+        _platformCanvas.IsTabStop = true;
+        _platformCanvas.AddHandler(UIElement.PointerPressedEvent, _canvasPressedHandler, handledEventsToo: true);
+        _platformCanvas.BringIntoViewRequested += OnCanvasBringIntoViewRequested;
+    }
+
+    private void OnCanvasPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _platformCanvas?.Focus(FocusState.Pointer);
+        // Keeps a drag going, and its release noticed, outside the canvas.
+        _platformCanvas?.CapturePointer(e.Pointer);
+    }
+
+    // Scrolling the workspace on focus would move the canvas under a drag that has just begun.
+    private static void OnCanvasBringIntoViewRequested(UIElement sender, BringIntoViewRequestedEventArgs e) =>
+        e.Handled = true;
+
+    private void OnPageHandlerChanged(object? sender, EventArgs e)
+    {
+        if (_platformRoot is not null) _platformRoot.PreviewKeyDown -= OnPagePreviewKeyDown;
+        _platformRoot = Handler?.PlatformView as UIElement;
+        if (_platformRoot is not null) _platformRoot.PreviewKeyDown += OnPagePreviewKeyDown;
+    }
+
+    // Before the controls see the key: a scroll view would use the arrows for scrolling.
+    private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var shift = IsDown(VirtualKey.Shift);
+        var shortcut = EditorShortcuts.For(e.Key, IsDown(VirtualKey.Control), shift, IsDown(VirtualKey.Menu), CurrentFocus());
+        if (shortcut == EditorShortcut.None) return;
+
+        e.Handled = true;
+        if (_viewModel.IsCanvasGestureActive) return;
+
+        switch (shortcut)
+        {
+            case EditorShortcut.Undo: _viewModel.UndoCommand.Execute(null); break;
+            case EditorShortcut.Redo: _viewModel.RedoCommand.Execute(null); break;
+            case EditorShortcut.Duplicate: _viewModel.DuplicateSelectedElementCommand.Execute(null); break;
+            case EditorShortcut.Delete: _viewModel.DeleteSelectedElementCommand.Execute(null); break;
+            case EditorShortcut.Nudge:
+                var (x, y) = EditorShortcuts.NudgeFor(e.Key, shift);
+                _viewModel.NudgeSelected(x, y);
+                break;
+        }
+    }
+
+    private EditorFocus CurrentFocus()
+    {
+        var focused = _platformRoot?.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        for (var e = focused; e is not null; e = VisualTreeHelper.GetParent(e))
+        {
+            if (e is Microsoft.UI.Xaml.Controls.TextBox or Microsoft.UI.Xaml.Controls.PasswordBox
+                or Microsoft.UI.Xaml.Controls.RichEditBox) return EditorFocus.Text;
+            if (ReferenceEquals(e, _platformCanvas)) return EditorFocus.Canvas;
+            if (ReferenceEquals(e, ElementsList.Handler?.PlatformView)) return EditorFocus.ElementsList;
+        }
+        return EditorFocus.Other;
+    }
+
+    private static bool IsDown(VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 }

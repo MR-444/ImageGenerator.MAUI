@@ -26,13 +26,27 @@ public partial class ElementItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Summary))]
     private string _desc = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Summary))]
+    public string Desc
+    {
+        get => _desc;
+        set
+        {
+            if (SetProperty(ref _desc, LineBreaks.Normalize(value))) OnPropertyChanged(nameof(Summary));
+        }
+    }
+
     private string _text = string.Empty;
+
+    public string Text
+    {
+        get => _text;
+        set
+        {
+            if (SetProperty(ref _text, LineBreaks.Normalize(value))) OnPropertyChanged(nameof(Summary));
+        }
+    }
 
     [ObservableProperty]
     private bool _hasBbox;

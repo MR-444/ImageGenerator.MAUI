@@ -2,13 +2,18 @@ using ImageGenerator.MAUI.Core.Domain.Ideogram;
 
 namespace ImageGenerator.MAUI.Presentation.Drawing;
 
-/// <summary>A corner of a bbox, for the resize-handle hit-test and drag state.</summary>
-public enum BboxCorner
+/// <summary>A resize handle, named by the edges it moves.</summary>
+[Flags]
+public enum BoxHandle
 {
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight
+    Top = 1,
+    Bottom = 2,
+    Left = 4,
+    Right = 8,
+    TopLeft = Top | Left,
+    TopRight = Top | Right,
+    BottomLeft = Bottom | Left,
+    BottomRight = Bottom | Right
 }
 
 /// <summary>
@@ -88,36 +93,59 @@ public static class CanvasCoordinateMapper
         bbox.Length == 4 && gridY >= bbox[0] && gridY <= bbox[2] && gridX >= bbox[1] && gridX <= bbox[3];
 
     /// <summary>
-    /// Which corner handle (if any) of the bbox lies within <paramref name="radius"/> pixels
-    /// of the pointer. Works in PIXEL space deliberately: a grid-unit radius would stretch
-    /// with the canvas aspect ratio, making handles harder to grab on one axis. The nearest
-    /// in-radius corner wins (matters for boxes smaller than 2×radius).
+    /// An edge needs this many pixels for a handle in its middle, or it would crowd the corners.
     /// </summary>
-    public static BboxCorner? HitCorner(
+    private const float MinEdgeForHandle = 42f;
+
+    /// <summary>The handles of a box and their centres in pixels, corners first.</summary>
+    public static IReadOnlyList<(BoxHandle Handle, PointF At)> HandlesOf(RectF rect)
+    {
+        List<(BoxHandle, PointF)> handles =
+        [
+            (BoxHandle.TopLeft, new PointF(rect.Left, rect.Top)),
+            (BoxHandle.TopRight, new PointF(rect.Right, rect.Top)),
+            (BoxHandle.BottomLeft, new PointF(rect.Left, rect.Bottom)),
+            (BoxHandle.BottomRight, new PointF(rect.Right, rect.Bottom))
+        ];
+        if (rect.Width >= MinEdgeForHandle)
+        {
+            handles.Add((BoxHandle.Top, new PointF(rect.Center.X, rect.Top)));
+            handles.Add((BoxHandle.Bottom, new PointF(rect.Center.X, rect.Bottom)));
+        }
+        if (rect.Height >= MinEdgeForHandle)
+        {
+            handles.Add((BoxHandle.Left, new PointF(rect.Left, rect.Center.Y)));
+            handles.Add((BoxHandle.Right, new PointF(rect.Right, rect.Center.Y)));
+        }
+        return handles;
+    }
+
+    /// <summary>
+    /// Which handle (if any) of the bbox lies within <paramref name="radius"/> pixels of the pointer.
+    /// Works in PIXEL space deliberately: a grid-unit radius would stretch with the canvas aspect
+    /// ratio, making handles harder to grab on one axis. The nearest one wins (matters for boxes
+    /// smaller than 2×radius). Inside a small box the radius shrinks, so its middle can still be
+    /// grabbed to move it.
+    /// </summary>
+    public static BoxHandle? HitHandle(
         int[] bbox, float pixelX, float pixelY, float canvasWidth, float canvasHeight, float radius)
     {
         if (bbox.Length != 4) return null;
+
         var rect = BboxToRect(bbox, canvasWidth, canvasHeight);
+        if (rect.Contains(pixelX, pixelY)) radius = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 4);
 
-        (BboxCorner Corner, float X, float Y)[] corners =
-        [
-            (BboxCorner.TopLeft, rect.Left, rect.Top),
-            (BboxCorner.TopRight, rect.Right, rect.Top),
-            (BboxCorner.BottomLeft, rect.Left, rect.Bottom),
-            (BboxCorner.BottomRight, rect.Right, rect.Bottom)
-        ];
-
-        BboxCorner? best = null;
+        BoxHandle? best = null;
         var bestDistSq = radius * radius;
-        foreach (var (corner, x, y) in corners)
+        foreach (var (handle, at) in HandlesOf(rect))
         {
-            var dx = pixelX - x;
-            var dy = pixelY - y;
+            var dx = pixelX - at.X;
+            var dy = pixelY - at.Y;
             var distSq = dx * dx + dy * dy;
             if (distSq <= bestDistSq)
             {
                 bestDistSq = distSq;
-                best = corner;
+                best = handle;
             }
         }
         return best;
