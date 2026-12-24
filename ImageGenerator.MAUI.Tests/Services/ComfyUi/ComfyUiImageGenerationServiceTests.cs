@@ -746,6 +746,25 @@ public sealed class ComfyUiImageGenerationServiceTests : IDisposable
         _requests[0].RequestUri!.Host.Should().Be("127.0.0.1");
     }
 
+    [Theory]
+    [InlineData("""{ "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 2.0 } }""", "16:9 (Widescreen)", true)]
+    [InlineData("""{ "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": ["179", 0], "megapixels": 2.0 } }""", "16:9 (Widescreen)", false)]
+    [InlineData("""{ "class_type": "Note", "inputs": {} }""", "16:9 (Widescreen)", false)]
+    [InlineData("""{ "class_type": "ResolutionSelector", "inputs": { "aspect_ratio": "1:1 (Square)", "megapixels": 2.0 } }""", "a ratio of another model", false)]
+    public async Task Result_SaysWhetherTheAspectRatioWasApplied(string node, string aspectRatio, bool expected)
+    {
+        File.WriteAllText(
+            Path.Combine(_workflowDir, "My Workflow.json"),
+            Template.TrimEnd()[..^1] + $", \"900\": {node} }}");
+        var parameters = Parameters();
+        parameters.AspectRatio = aspectRatio;
+
+        var result = await _service.GenerateImageAsync(parameters);
+
+        result.ImageData.Should().NotBeNull(result.Message);
+        result.AspectRatioApplied.Should().Be(expected);
+    }
+
     [Fact]
     public async Task MalformedBaseUrl_FailsWithSettingGuidance()
     {

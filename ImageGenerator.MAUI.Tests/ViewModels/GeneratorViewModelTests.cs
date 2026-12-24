@@ -2951,6 +2951,27 @@ public partial class GeneratorViewModelTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostJobToCivitai_StatesTheAspectRatioOnlyWhenItWasApplied(bool applied)
+    {
+        var job = new GenerationJob(new ImageGenerationParameters
+        {
+            Model = ComfyModelId, Prompt = "p", CivitaiIncludeMeta = true,
+            AspectRatio = "1:1 (Square)", AspectRatioApplied = applied
+        });
+        IReadOnlyDictionary<string, object>? sent = null;
+        _mockCivitaiPostingService
+            .Setup(s => s.PostImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, object>?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, string _, IReadOnlyDictionary<string, object>? meta, int? _, CancellationToken _) => sent = meta)
+            .ReturnsAsync(new CivitaiPostResult(true, 1, "u", "ok"));
+
+        await _viewModel.Queue.PostJobToCivitaiAsync(job, FakeSavePath);
+
+        sent!.ContainsKey("Aspect ratio").Should().Be(applied);
+    }
+
     [Fact]
     public async Task PostJobToCivitai_MetaUnchecked_PassesNullMeta()
     {

@@ -10,7 +10,8 @@ public sealed record ComfyUiPatchResult(
     string PromptTargetDescription,
     IReadOnlyList<string> SeedNodeIds,
     IReadOnlyList<string> SageAttentionNodeIds,
-    IReadOnlyList<string> SageAttentionLoaderIds);
+    IReadOnlyList<string> SageAttentionLoaderIds,
+    bool AspectRatioApplied);
 
 /// <summary>
 /// Pure transform from an API-format ComfyUI workflow export to the graph actually submitted:
@@ -98,7 +99,8 @@ public static partial class ComfyUiWorkflowPatcher
             promptTarget + inputImageNote + upscaleFactorNote + denoiseNote + resolutionNote + presetNote + loraNote + dateNote + sageNote,
             seedNodeIds,
             sage.NodeIds,
-            sage.LoaderIds);
+            sage.LoaderIds,
+            AspectRatioApplied: request.AspectRatio is not null && HasLiteralAspectRatio(nodes));
     }
 
     /// <summary>
@@ -270,8 +272,7 @@ public static partial class ComfyUiWorkflowPatcher
                 .ToList();
             // Each input counts on its own: PatchResolution leaves linked ones alone, so a picker
             // for an input no selector has as a literal would do nothing.
-            var hasAspectRatio = selectors.Any(n =>
-                n.Inputs["aspect_ratio"]?.GetValueKind() == JsonValueKind.String);
+            var hasAspectRatio = HasLiteralAspectRatio(selectors);
             if (literal.Count == 0 && !hasAspectRatio) return null;
             return new ComfyUiResolutionSlot(literal.Count > 0 ? literal.Max() : null, hasAspectRatio);
         }
@@ -852,6 +853,13 @@ public static partial class ComfyUiWorkflowPatcher
         }
         return patched;
     }
+
+    /// <summary>True when a ResolutionSelector has its own aspect ratio, which is the only one
+    /// <see cref="PatchResolution"/> replaces.</summary>
+    private static bool HasLiteralAspectRatio(
+        IEnumerable<(string Id, string ClassType, JsonObject Inputs)> nodes) =>
+        nodes.Any(n => n.ClassType == ResolutionSelectorClass
+                       && n.Inputs["aspect_ratio"]?.GetValueKind() == JsonValueKind.String);
 
     private static string PatchResolution(
         List<(string Id, string ClassType, JsonObject Inputs)> nodes,

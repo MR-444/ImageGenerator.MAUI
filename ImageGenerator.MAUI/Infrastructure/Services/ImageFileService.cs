@@ -86,7 +86,7 @@ public sealed class ImageFileService : IImageFileService
                 $"ModelName: {model}",
             };
             if (caps.Seed) lines.Add($"Seed: {seed}");
-            if (caps.AspectRatio) lines.Add($"AspectRatio: {aspectRatio}");
+            if (caps.AspectRatio && parameters.AspectRatioApplied) lines.Add($"AspectRatio: {aspectRatio}");
             lines.AddRange(
             (string[])[
                 $"Dimensions: {width}x{height}",

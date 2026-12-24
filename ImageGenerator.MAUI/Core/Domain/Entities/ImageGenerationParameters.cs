@@ -222,6 +222,10 @@ public partial class ImageGenerationParameters : ObservableObject
     [ObservableProperty]
     private string _civitaiModelRef = string.Empty;
 
+    /// <summary>Set by JobRunner on a finished job's snapshot: false when <see cref="AspectRatio"/>
+    /// says nothing about the image, so neither the file nor a CivitAI post may state it.</summary>
+    public bool AspectRatioApplied { get; set; } = true;
+
     public ImageGenerationParameters Clone()
     {
         var copy = new ImageGenerationParameters
@@ -232,6 +236,7 @@ public partial class ImageGenerationParameters : ObservableObject
             Seed             = Seed,
             RandomizeSeed    = RandomizeSeed,
             AspectRatio      = AspectRatio,
+            AspectRatioApplied = AspectRatioApplied,
             Width            = Width,
             Height           = Height,
             SafetyTolerance  = SafetyTolerance,

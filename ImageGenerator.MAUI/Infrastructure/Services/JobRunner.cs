@@ -42,6 +42,8 @@ public sealed class JobRunner : IJobRunner
             return new JobOutcome(JobOutcomeKind.Failed, null, msg);
         }
 
+        parameters.AspectRatioApplied = result.AspectRatioApplied;
+
         Directory.CreateDirectory(OutputPaths.GeneratedImagesDirectory);
         var path = _imageFileService.GetUniqueSavePath(OutputPaths.GeneratedImagesDirectory, parameters);
 
@@ -132,6 +134,10 @@ public sealed class JobRunner : IJobRunner
                     "Upscale pass failed Workflow={Workflow} Reason={Reason}", parameters.UpscaleWorkflow, reason);
                 return new JobOutcome(JobOutcomeKind.Saved, renderPath, $"Saved to {renderPath}. Upscale failed: {reason}");
             }
+
+            // An upscale keeps the render's shape, so without a ratio of its own the render's
+            // answer, cloned above, still holds.
+            if (result.AspectRatioApplied) up.AspectRatioApplied = true;
 
             var upscaledPath = GetUniqueUpscaledPath(renderPath);
             try

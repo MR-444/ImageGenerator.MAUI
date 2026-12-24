@@ -211,6 +211,49 @@ public class JobRunnerTests : IDisposable
             f => f.SaveImageWithMetadataAsync(expectedUpscaledPath, UpscaledBytes, upscalePass), Times.Once);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_RecordsWhetherTheAspectRatioWasApplied_BeforeSaving(bool applied)
+    {
+        var parameters = new ImageGenerationParameters { Model = "comfyui/Render", Prompt = "p" };
+        _imageService.Setup(s => s.GenerateImageAsync(parameters, It.IsAny<CancellationToken>(), It.IsAny<IProgress<JobProgress>?>()))
+            .ReturnsAsync(new GeneratedImage { ImageData = RenderBytes, Message = "ok", AspectRatioApplied = applied });
+        _imageFileService.Setup(f => f.GetUniqueSavePath(It.IsAny<string>(), parameters)).Returns(PathInTempDir());
+        bool? whenSaved = null;
+        _imageFileService.Setup(f => f.SaveImageWithMetadataAsync(It.IsAny<string>(), It.IsAny<byte[]>(), parameters))
+            .Callback((string _, byte[] _, ImageGenerationParameters p) => whenSaved = p.AspectRatioApplied)
+            .Returns(Task.CompletedTask);
+
+        await _sut.RunAsync(parameters, CancellationToken.None);
+
+        whenSaved.Should().Be(applied);
+    }
+
+    // An upscale keeps the shape of the render it is fed, whether or not it has a ratio input itself.
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task RunAsync_ChainedUpscale_KeepsTheRendersAspectRatioUnlessItSetsItsOwn(
+        bool renderApplied, bool upscaleApplied, bool expected)
+    {
+        var parameters = ChainParameters();
+        SetupChainRender(parameters, PathInTempDir());
+        _imageService.Setup(s => s.GenerateImageAsync(parameters, It.IsAny<CancellationToken>(), It.IsAny<IProgress<JobProgress>?>()))
+            .ReturnsAsync(new GeneratedImage { ImageData = RenderBytes, Message = "ok", AspectRatioApplied = renderApplied });
+        ImageGenerationParameters? upscalePass = null;
+        _imageService.Setup(s => s.GenerateImageAsync(
+                It.Is<ImageGenerationParameters>(p => p != parameters), It.IsAny<CancellationToken>(), It.IsAny<IProgress<JobProgress>?>()))
+            .Callback<ImageGenerationParameters, CancellationToken, IProgress<JobProgress>?>((p, _, _) => upscalePass = p)
+            .ReturnsAsync(new GeneratedImage { ImageData = UpscaledBytes, Message = "ok", AspectRatioApplied = upscaleApplied });
+
+        await _sut.RunAsync(parameters, CancellationToken.None);
+
+        upscalePass!.AspectRatioApplied.Should().Be(expected);
+        parameters.AspectRatioApplied.Should().Be(renderApplied);
+    }
+
     [Fact]
     public async Task RunAsync_ChainedUpscale_SuffixCollision_AppendsCounter()
     {

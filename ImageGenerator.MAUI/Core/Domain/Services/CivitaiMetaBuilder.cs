@@ -29,7 +29,7 @@ public static class CivitaiMetaBuilder
             ["Model"] = parameters.Model,
         };
 
-        if (modelHasAspectRatio && !string.IsNullOrWhiteSpace(parameters.AspectRatio))
+        if (modelHasAspectRatio && parameters.AspectRatioApplied && !string.IsNullOrWhiteSpace(parameters.AspectRatio))
             meta["Aspect ratio"] = parameters.AspectRatio;
 
         return meta;

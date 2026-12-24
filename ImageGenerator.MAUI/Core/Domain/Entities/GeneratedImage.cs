@@ -7,4 +7,8 @@ public class GeneratedImage
 {
     public string? Message { get; set; }
     public byte[]? ImageData { get; set; }
+
+    /// <summary>False when the job's aspect ratio was not used, e.g. because a ComfyUI workflow
+    /// sets its own.</summary>
+    public bool AspectRatioApplied { get; init; } = true;
 }

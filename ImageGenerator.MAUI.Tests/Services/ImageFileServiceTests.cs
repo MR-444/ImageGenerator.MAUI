@@ -362,6 +362,21 @@ public class ImageFileServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveImageWithMetadataAsync_AspectRatioNotApplied_OmitsOnlyThatLine()
+    {
+        var parameters = SampleParameters();
+        parameters.AspectRatioApplied = false;
+
+        var path = _sut.GetUniqueSavePath(_tempDir, parameters);
+        await _sut.SaveImageWithMetadataAsync(path, Build1x1Image(ImageOutputFormat.Png), parameters);
+
+        using var saved = await SixLabors.ImageSharp.Image.LoadAsync<Rgba32>(path);
+        var comment = saved.Metadata.GetPngMetadata().TextData.Single(t => t.Keyword == "Comment").Value;
+
+        comment.Should().Contain("Seed: 42").And.NotContain("AspectRatio:");
+    }
+
+    [Fact]
     public async Task SaveImageWithMetadataAsync_ModelThatSendsThem_WritesBothLines()
     {
         var parameters = SampleParameters();
