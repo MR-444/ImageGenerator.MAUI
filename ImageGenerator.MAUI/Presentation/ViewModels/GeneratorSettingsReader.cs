@@ -25,7 +25,7 @@ internal sealed class GeneratorSettingsReader(AppSettingsCoordinator? settings)
     /// <summary>The Ollama endpoint the Local provider talks to: the generator's setting, else the
     /// default (127.0.0.1). Shared by the model rows' base URLs and the GPU-gate same-host check.</summary>
     public string OllamaBaseUrl =>
-        settings?.OllamaBaseUrl is { Length: > 0 } u ? u : ModelConstants.Ollama.DefaultBaseUrl;
+        ModelConstants.Ollama.ResolveBaseUrl(settings?.OllamaBaseUrl);
 
     /// <summary>True when ComfyUI and Ollama are the same box, i.e. when they share VRAM and the GPU
     /// gate has to serialize a local call against an in-flight render. A null/blank ComfyUI URL

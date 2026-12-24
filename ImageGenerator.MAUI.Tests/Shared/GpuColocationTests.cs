@@ -23,6 +23,8 @@ public class GpuColocationTests
         // Both unset ⇒ both default to 127.0.0.1 ⇒ colocated.
         GpuColocation.SameHost(null, null).Should().BeTrue();
         GpuColocation.SameHost("", "http://127.0.0.1:11434").Should().BeTrue();
+        GpuColocation.SameHost(" ", "http://127.0.0.1:11434").Should().BeTrue();
+        GpuColocation.SameHost("http://127.0.0.1:8188", " ").Should().BeTrue();
         // ComfyUI on a GPU server, Ollama blank ⇒ default 127.0.0.1 ⇒ not colocated.
         GpuColocation.SameHost("http://GPU-Box:8188", null).Should().BeFalse();
         GpuColocation.SameHost("", "http://gpu-box:11434").Should().BeFalse();

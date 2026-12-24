@@ -69,7 +69,7 @@ public static class ModelConstants
 
         /// <inheritdoc cref="Ollama.ResolveBaseUrl"/>
         public static string ResolveBaseUrl(string? baseUrl) =>
-            string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl;
+            string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl.Trim();
 
         public static bool IsId(string? modelId) =>
             !string.IsNullOrEmpty(modelId)
@@ -92,8 +92,8 @@ public static class ModelConstants
         // "pick a model first" message when there isn't one — same contract as the OpenRouter tier.
 
         /// <summary>The one place "no URL typed means the default host" is decided. A blank setting is
-        /// not an endpoint.</summary>
+        /// not an endpoint, and spaces around a pasted address are not part of it.</summary>
         public static string ResolveBaseUrl(string? baseUrl) =>
-            string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl;
+            string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl.Trim();
     }
 }

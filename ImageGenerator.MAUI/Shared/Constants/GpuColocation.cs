@@ -12,8 +12,8 @@ public static class GpuColocation
     /// same host" so an odd value never forces gating that would otherwise hang on a dead box.</summary>
     public static bool SameHost(string? comfyUrl, string? ollamaUrl)
     {
-        var comfy = comfyUrl is { Length: > 0 } ? comfyUrl : ModelConstants.ComfyUi.DefaultBaseUrl;
-        var ollama = ollamaUrl is { Length: > 0 } ? ollamaUrl : ModelConstants.Ollama.DefaultBaseUrl;
+        var comfy = ModelConstants.ComfyUi.ResolveBaseUrl(comfyUrl);
+        var ollama = ModelConstants.Ollama.ResolveBaseUrl(ollamaUrl);
 
         if (!Uri.TryCreate(comfy, UriKind.Absolute, out var comfyUri)
             || !Uri.TryCreate(ollama, UriKind.Absolute, out var ollamaUri))

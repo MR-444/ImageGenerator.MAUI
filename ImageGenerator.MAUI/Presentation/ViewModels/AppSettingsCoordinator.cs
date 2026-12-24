@@ -563,8 +563,10 @@ public sealed partial class AppSettingsCoordinator(
         // Seed defensively: this runs on the startup path, where an unhandled exception is a native
         // WinUI fail-fast rather than a catchable error, so a store handing back null degrades to
         // "no cache" instead of taking the app down.
-        SeedPicker(OllamaModels, _uiStateStore.LoadOllamaModels(OllamaBaseUrl));
-        SeedPicker(OllamaVisionModels, _uiStateStore.LoadOllamaVisionModels(OllamaBaseUrl));
+        // The lists are cached under the resolved address (see LoadOllamaModelsAsync).
+        var ollamaUrl = ModelConstants.Ollama.ResolveBaseUrl(OllamaBaseUrl);
+        SeedPicker(OllamaModels, _uiStateStore.LoadOllamaModels(ollamaUrl));
+        SeedPicker(OllamaVisionModels, _uiStateStore.LoadOllamaVisionModels(ollamaUrl));
 
         OpenRouterFreeOnly = _uiStateStore.LoadOpenRouterFreeOnly();
 

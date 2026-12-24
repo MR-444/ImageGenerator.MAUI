@@ -77,6 +77,35 @@ public class AppSettingsCoordinatorServerUrlTests
         _store.Verify(s => s.PersistOllamaBaseUrl("localhost:11434"));
     }
 
+    [Theory]
+    [InlineData(" http://gpu-box:11434 ", "http://gpu-box:11434")]
+    [InlineData("  ", ModelConstants.Ollama.DefaultBaseUrl)]
+    public async Task OllamaUrl_WithSurroundingSpaces_IsUsedWithoutThem(string typed, string expected)
+    {
+        _ollama.Setup(c => c.ListModelInfosAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sut.OllamaBaseUrl = typed;
+
+        await _sut.RefreshOllamaModelsCommand.ExecuteAsync(null);
+
+        _ollama.Verify(c => c.ListModelInfosAsync(expected, It.IsAny<CancellationToken>()));
+        new GeneratorSettingsReader(_sut).OllamaBaseUrl.Should().Be(expected, "the pages call the same address");
+    }
+
+    [Theory]
+    [InlineData(" http://gpu-box:11434 ", "http://gpu-box:11434")]
+    [InlineData("  ", ModelConstants.Ollama.DefaultBaseUrl)]
+    public void CachedOllamaModels_AreLoadedForTheAddressThatIsUsed(string saved, string expected)
+    {
+        _store.Setup(s => s.LoadOllamaBaseUrl()).Returns(saved);
+        _store.Setup(s => s.LoadOllamaModels(expected)).Returns(["llama"]);
+        _store.Setup(s => s.LoadOllamaVisionModels(expected)).Returns(["gemma"]);
+
+        _sut.LoadSavedSettings();
+
+        _sut.OllamaModels.Should().Equal("llama");
+        _sut.OllamaVisionModels.Should().Equal("gemma");
+    }
+
     [Fact]
     public async Task CheckServer_WithABlankField_AsksTheDefaultServer()
     {
