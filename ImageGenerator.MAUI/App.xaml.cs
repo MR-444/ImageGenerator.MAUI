@@ -21,6 +21,7 @@ public partial class App
     private readonly IComfyUiAuthStore _comfyUiAuthStore;
     private readonly ICivitaiTokenStore _civitaiTokenStore;
     private readonly IOpenRouterTokenStore _openRouterTokenStore;
+    private readonly IAnthropicTokenStore _anthropicTokenStore;
 
     public App(
         IUiStateStore uiStateStore,
@@ -28,7 +29,8 @@ public partial class App
         IPollinationsTokenStore pollinationsTokenStore,
         IComfyUiAuthStore comfyUiAuthStore,
         ICivitaiTokenStore civitaiTokenStore,
-        IOpenRouterTokenStore openRouterTokenStore)
+        IOpenRouterTokenStore openRouterTokenStore,
+        IAnthropicTokenStore anthropicTokenStore)
     {
         InitializeComponent();
         _uiStateStore = uiStateStore;
@@ -37,6 +39,7 @@ public partial class App
         _comfyUiAuthStore = comfyUiAuthStore;
         _civitaiTokenStore = civitaiTokenStore;
         _openRouterTokenStore = openRouterTokenStore;
+        _anthropicTokenStore = anthropicTokenStore;
 
         // Apply the saved color theme before the first window paints, so a forced Light/Dark pick
         // takes effect immediately on launch rather than flashing the OS theme first. Default
@@ -122,6 +125,7 @@ public partial class App
             _comfyUiAuthStore.FlushPendingWrites();
             _civitaiTokenStore.FlushPendingWrites();
             _openRouterTokenStore.FlushPendingWrites();
+            _anthropicTokenStore.FlushPendingWrites();
             CrashLogger.WriteShutdownLine();
         };
 

@@ -18,6 +18,10 @@ internal sealed class StubSecureStorage : ISecureStorage
     public Exception? ThrowOnSet { get; set; }
     public Exception? ThrowOnRemove { get; set; }
 
+    /// <summary>When set, a write lands only after this task completes, like slow encryption.</summary>
+    public Task? HoldSet { get; set; }
+    public TaskCompletionSource SetStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public string? Peek(string key) => _store.TryGetValue(key, out var v) ? v : null;
 
     public void Seed(string key, string value) => _store[key] = value;
@@ -31,8 +35,16 @@ internal sealed class StubSecureStorage : ISecureStorage
     public Task SetAsync(string key, string value)
     {
         if (ThrowOnSet is { } e) throw e;
+        if (HoldSet is { } hold) return SetLaterAsync(hold, key, value);
         _store[key] = value;
         return Task.CompletedTask;
+    }
+
+    private async Task SetLaterAsync(Task hold, string key, string value)
+    {
+        SetStarted.TrySetResult();
+        await hold.ConfigureAwait(false);
+        _store[key] = value;
     }
 
     public bool Remove(string key)

@@ -36,20 +36,7 @@ public sealed class AnthropicTokenStore : IAnthropicTokenStore
 
     public void Persist(string value) => _writer.Schedule(value);
 
-    public void Forget()
-    {
-        // Cancel any pending debounced write first — otherwise it (or a shutdown flush)
-        // would re-persist the token the user just forgot.
-        _writer.Schedule(string.Empty);
-        try
-        {
-            _secureStorage.Remove(TokenStorageKey);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Anthropic SecureStorage.{Op} failed", "Remove");
-        }
-    }
+    public void Forget() => _writer.Remove(() => _secureStorage.Remove(TokenStorageKey));
 
     public void FlushPendingWrites() => _writer.Flush();
 }

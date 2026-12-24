@@ -53,6 +53,108 @@ public class ApiTokenStoreTests
     }
 
     [Fact]
+    public async Task Forget_WhileTheTokenIsBeingSaved_StillEndsWithoutIt()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _storage.HoldSet = hold.Task;
+        _sut.Persist("r8_secret");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _sut.Forget();
+        hold.SetResult();
+        await Task.Delay(300);
+
+        _storage.Peek(TokenKey).Should().BeNull("a forgotten token must not come back");
+    }
+
+    [Fact]
+    public async Task Persist_AfterForgetDuringASave_KeepsTheNewToken()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _storage.HoldSet = hold.Task;
+        _sut.Persist("r8_old");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _sut.Forget();
+        _storage.HoldSet = null;
+        _sut.Persist("r8_new");
+        hold.SetResult();
+        await Task.Delay(PersistWaitMs);
+
+        _storage.Peek(TokenKey).Should().Be("r8_new");
+    }
+
+    [Fact]
+    public async Task Forget_WithAnOlderSaveStillRunning_StillEndsWithoutAnyToken()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _storage.HoldSet = hold.Task;
+        _sut.Persist("r8_old");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _storage.HoldSet = null;
+        _sut.Persist("r8_new");
+        await Task.Delay(PersistWaitMs);
+
+        _sut.Forget();
+        hold.SetResult();
+        await Task.Delay(300);
+
+        _storage.Peek(TokenKey).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Flush_AfterForgetDuringASave_WaitsUntilTheTokenIsGone()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _storage.HoldSet = hold.Task;
+        _sut.Persist("r8_secret");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _sut.Forget();
+
+        var flush = Task.Run(_sut.FlushPendingWrites);
+        await Task.Delay(100);
+        flush.IsCompleted.Should().BeFalse("the app may exit as soon as it returns");
+        hold.SetResult();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _storage.Peek(TokenKey).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Flush_AfterForgetDuringASave_KeepsANewTokenPastedSince()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _storage.HoldSet = hold.Task;
+        _sut.Persist("r8_old");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _sut.Forget();
+        _storage.HoldSet = null;
+        _sut.Persist("r8_new");
+
+        var flush = Task.Run(_sut.FlushPendingWrites);
+        await Task.Delay(100);
+        hold.SetResult();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(300);
+
+        _storage.Peek(TokenKey).Should().Be("r8_new");
+    }
+
+    [Fact]
+    public async Task Flush_WhileAnEarlierSaveNeverReturns_StillSavesTheNewToken()
+    {
+        _storage.HoldSet = new TaskCompletionSource().Task;
+        _sut.Persist("r8_stuck");
+        await _storage.SetStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _storage.HoldSet = null;
+        _sut.Persist("r8_new");
+
+        await Task.Run(_sut.FlushPendingWrites).WaitAsync(TimeSpan.FromSeconds(10));
+
+        _storage.Peek(TokenKey).Should().Be("r8_new");
+    }
+
+    [Fact]
     public void Forget_RemovesStoredValue()
     {
         _storage.Seed(TokenKey, "r8_abcd1234");

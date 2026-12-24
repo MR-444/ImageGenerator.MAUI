@@ -36,18 +36,7 @@ public sealed class OpenRouterTokenStore : IOpenRouterTokenStore
 
     public void Persist(string value) => _writer.Schedule(value);
 
-    public void Forget()
-    {
-        _writer.Schedule(string.Empty);
-        try
-        {
-            _secureStorage.Remove(TokenStorageKey);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "OpenRouter SecureStorage.{Op} failed", "Remove");
-        }
-    }
+    public void Forget() => _writer.Remove(() => _secureStorage.Remove(TokenStorageKey));
 
     public void FlushPendingWrites() => _writer.Flush();
 }
