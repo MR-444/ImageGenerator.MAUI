@@ -13,7 +13,7 @@ public class UiMarkupContractTests
     [
         "MainPage.xaml", "IdeaToPromptPage.xaml", "MutationEnginePage.xaml",
         "IdeogramStructureEditorPage.xaml", "GalleryPage.xaml",
-        "GalleryItemDetailPage.xaml", "SettingsPage.xaml"
+        "GalleryItemDetailPage.xaml", "SettingsPage.xaml", "AboutPage.xaml"
     ];
 
     /// <summary>
@@ -260,7 +260,7 @@ public class UiMarkupContractTests
     }
 
     [Fact]
-    public void StudioShell_ExposesCreateGalleryAndSettingsRail()
+    public void StudioShell_ExposesItsPagesInTheRail()
     {
         var document = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestAssets", "AppShell.xaml"));
         var titles = document.Descendants()
@@ -268,7 +268,7 @@ public class UiMarkupContractTests
             .Select(element => (string?)element.Attribute("Title"))
             .ToList();
 
-        titles.Should().Equal("CREATE", "GALLERY", "SETTINGS");
+        titles.Should().Equal("CREATE", "GALLERY", "SETTINGS", "ABOUT");
     }
 
     [Fact]

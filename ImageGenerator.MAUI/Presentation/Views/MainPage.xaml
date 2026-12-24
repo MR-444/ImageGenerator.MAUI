@@ -5,6 +5,7 @@
              xmlns:converters="clr-namespace:ImageGenerator.MAUI.Presentation.Converters"
              xmlns:ctrl="clr-namespace:ImageGenerator.MAUI.Presentation.Views.Controls"
              xmlns:vm="clr-namespace:ImageGenerator.MAUI.Presentation.ViewModels"
+             xmlns:motion="clr-namespace:ImageGenerator.MAUI.Presentation.Motion"
              xmlns:vo="clr-namespace:ImageGenerator.MAUI.Core.Domain.ValueObjects"
              x:Class="ImageGenerator.MAUI.Presentation.Views.MainPage"
              x:DataType="vm:GeneratorViewModel"
@@ -665,6 +666,9 @@
                                                 <Image.GestureRecognizers>
                                                     <TapGestureRecognizer Command="{Binding OpenImageCommand}" />
                                                 </Image.GestureRecognizers>
+                                                <Image.Behaviors>
+                                                    <motion:FadeInBehavior />
+                                                </Image.Behaviors>
                                             </Image>
                                         </Border>
 

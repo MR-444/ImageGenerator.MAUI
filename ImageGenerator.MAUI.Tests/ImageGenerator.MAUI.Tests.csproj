@@ -78,6 +78,8 @@
                Link="TestAssets\GalleryItemDetailPage.xaml" CopyToOutputDirectory="PreserveNewest" />
       <Content Include="..\ImageGenerator.MAUI\Presentation\Views\SettingsPage.xaml"
                Link="TestAssets\SettingsPage.xaml" CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="..\ImageGenerator.MAUI\Presentation\Views\AboutPage.xaml"
+               Link="TestAssets\AboutPage.xaml" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

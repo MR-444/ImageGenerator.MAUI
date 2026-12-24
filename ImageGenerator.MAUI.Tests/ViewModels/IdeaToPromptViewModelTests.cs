@@ -331,6 +331,18 @@ public class IdeaToPromptViewModelTests
     }
 
     [Fact]
+    public async Task PickReferenceImage_WhenThePickerFails_ReportsIt()
+    {
+        var vm = NewVm(ProseOk(), JsonOk(MutationTestData.BaseCaption()));
+        vm.PickImage = () => throw new InvalidOperationException("picker broke");
+
+        await vm.PickReferenceImageCommand.ExecuteAsync(null);
+
+        vm.StatusMessage.Should().Contain("picker broke");
+        vm.HasReferenceImage.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task SetReferenceImageFromPath_LoadsVisionReferenceImage()
     {
         var vm = NewVm(ProseOk(), JsonOk(MutationTestData.BaseCaption()));

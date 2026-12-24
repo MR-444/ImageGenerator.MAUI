@@ -1,3 +1,4 @@
+using ImageGenerator.MAUI.Core.Domain.Descriptors.ComfyUi;
 using FluentAssertions;
 using ImageGenerator.MAUI.Core.Domain.ValueObjects;
 using ImageGenerator.MAUI.Infrastructure.Imaging;
@@ -41,6 +42,28 @@ public class InputImagesCoordinatorTests
             setStatus: setStatus ?? ((_, _) => { }),
             logger: NullLogger.Instance,
             initialPreferredAspectRatio: initialPreferredAspectRatio);
+    }
+
+    [Fact]
+    public async Task AddImage_WhenThePickerFails_ReportsIt()
+    {
+        var statuses = new List<(string Message, StatusKind Kind)>();
+        var coord = new InputImagesCoordinator(
+            capsAccessor: () => new FallbackComfyUiDescriptor().Capabilities with { ImagePrompt = true, MaxImageInputs = 1 },
+            setAspectRatioProgrammatically: _ => { },
+            mirrorImagePromptsToParameters: () => { },
+            setStatus: (m, k) => statuses.Add((m, k)),
+            logger: NullLogger.Instance,
+            initialPreferredAspectRatio: null)
+        {
+            PickImage = () => throw new InvalidOperationException("picker broke")
+        };
+
+        await coord.AddImageCommand.ExecuteAsync(null);
+
+        statuses[^1].Kind.Should().Be(StatusKind.Error);
+        statuses[^1].Message.Should().Contain("picker broke");
+        coord.SelectedImages.Should().BeEmpty();
     }
 
     // ---- Intake: what arrives is not what gets sent ------------------------------------------

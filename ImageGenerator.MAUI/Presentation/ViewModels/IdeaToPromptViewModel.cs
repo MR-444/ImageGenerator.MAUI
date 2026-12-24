@@ -285,23 +285,31 @@ public partial class IdeaToPromptViewModel : ObservableObject, IStatusOwner
     {
         if (IsBusy) return;
 
-        var result = await FilePicker.PickAsync(new PickOptions
+        try
         {
-            PickerTitle = "Pick a reference image",
-            FileTypes = FilePickerFileType.Images
-        });
+            if (await PickImage() is not { } result) return;
 
-        if (result is null)
-            return;
-
-        await using var stream = await result.OpenReadAsync();
-        using var memoryStream = new MemoryStream();
-        await stream.CopyToAsync(memoryStream);
-        if (await SetReferenceImageAsync(result.FileName, memoryStream.ToArray(), result.FullPath))
+            await using var stream = await result.OpenReadAsync();
+            using var memoryStream = new MemoryStream();
+            await stream.CopyToAsync(memoryStream);
+            if (await SetReferenceImageAsync(result.FileName, memoryStream.ToArray(), result.FullPath))
+            {
+                SetStatus($"Reference image ready: {ReferenceImageFileName}", StatusKind.Info);
+            }
+        }
+        catch (Exception ex)
         {
-            SetStatus($"Reference image ready: {ReferenceImageFileName}", StatusKind.Info);
+            _logger.LogWarning(ex, "IdeaToPromptVM.{Op} failed", "PickReferenceImage");
+            SetStatus($"Couldn't pick a reference image: {ex.Message}", StatusKind.Error);
         }
     }
+
+    /// <summary>Replaced by tests, which have no window for the Windows dialog.</summary>
+    internal Func<Task<FileResult?>> PickImage { get; set; } = () => FilePicker.PickAsync(new PickOptions
+    {
+        PickerTitle = "Pick a reference image",
+        FileTypes = FilePickerFileType.Images
+    });
 
     public async Task SetReferenceImageFromPathAsync(string filePath)
     {

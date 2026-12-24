@@ -134,6 +134,13 @@ public sealed partial class InputImagesCoordinator : ObservableObject
         OnPropertyChanged(nameof(SupportsImagePromptStrength));
     }
 
+    /// <summary>Replaced by tests, which have no window for the Windows dialog.</summary>
+    internal Func<Task<FileResult?>> PickImage { get; init; } = () => FilePicker.PickAsync(new PickOptions
+    {
+        PickerTitle = "Pick an image",
+        FileTypes = FilePickerFileType.Images
+    });
+
     [RelayCommand]
     private async Task AddImageAsync()
     {
@@ -145,11 +152,17 @@ public sealed partial class InputImagesCoordinator : ObservableObject
 
         _setStatus("Opening file picker…", StatusKind.Info);
 
-        var result = await FilePicker.PickAsync(new PickOptions
+        FileResult? result;
+        try
         {
-            PickerTitle = "Pick an image",
-            FileTypes = FilePickerFileType.Images
-        });
+            result = await PickImage();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "InputImages.{Op}: the file picker failed", "AddImage");
+            _setStatus($"Couldn't open the file picker: {ex.Message}", StatusKind.Error);
+            return;
+        }
 
         if (result == null)
         {

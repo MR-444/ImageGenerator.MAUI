@@ -400,7 +400,7 @@
                     HorizontalOptions="Fill">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                        <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                        <VerticalStackLayout x:Name="CanvasTitle" Grid.Column="0" Spacing="2" VerticalOptions="Center">
                             <Label Text="Canvas stage" Style="{StaticResource CardTitle}" />
                             <Label Text="{Binding CanvasNote}" Style="{StaticResource HelperText}" />
                         </VerticalStackLayout>

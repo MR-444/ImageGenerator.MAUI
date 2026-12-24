@@ -23,6 +23,9 @@ public partial class IdeogramStructureEditorPage
     private bool _loaded;
     // The shell this page listens to while it is on the navigation stack.
     private Shell? _guardedShell;
+    private Microsoft.UI.Windowing.AppWindow? _guardedWindow;
+    // While the question is open, another click on X must not ask a second time.
+    private bool _isAskingToLeave;
     // Null until the first layout, so the first size always applies a layout.
     private WorkspaceLayoutMode? _workspaceLayoutMode;
 
@@ -109,6 +112,46 @@ public partial class IdeogramStructureEditorPage
         _guardedShell = Shell.Current;
         _guardedShell.Navigating += OnShellNavigating;
         _guardedShell.Navigated += OnShellNavigated;
+        _guardedWindow = (_guardedShell.Window?.Handler?.PlatformView as Microsoft.UI.Xaml.Window)?.AppWindow;
+        if (_guardedWindow is not null) _guardedWindow.Closing += OnWindowClosing;
+    }
+
+    // The title bar's X and Alt+F4. Closing the window from code does not raise this event.
+    private async void OnWindowClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs e)
+    {
+        try
+        {
+            if (!_isAskingToLeave && !_viewModel.HasUnsavedEdits) return;
+
+            // The event does not wait for an answer, so the window stays and is closed afterwards.
+            e.Cancel = true;
+            if (_isAskingToLeave || !await AskToLeaveAsync()) return;
+
+            var window = _guardedShell?.Window;
+            StopLeaveGuard();
+            if (window is not null) Application.Current?.CloseWindow(window);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "IdeogramStructureEditorPage.{Op}", "WindowClosing");
+        }
+    }
+
+    private async Task<bool> AskToLeaveAsync()
+    {
+        _isAskingToLeave = true;
+        try { return await _viewModel.ConfirmLeaveAsync(); }
+        finally { _isAskingToLeave = false; }
+    }
+
+    private void StopLeaveGuard()
+    {
+        if (_guardedWindow is not null) _guardedWindow.Closing -= OnWindowClosing;
+        _guardedWindow = null;
+        if (_guardedShell is null) return;
+        _guardedShell.Navigating -= OnShellNavigating;
+        _guardedShell.Navigated -= OnShellNavigated;
+        _guardedShell = null;
     }
 
     private void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
@@ -119,9 +162,7 @@ public partial class IdeogramStructureEditorPage
             || shell.Items.SelectMany(item => item.Items).Any(section => section.Stack.Contains(this)))
             return;
 
-        shell.Navigating -= OnShellNavigating;
-        shell.Navigated -= OnShellNavigated;
-        _guardedShell = null;
+        StopLeaveGuard();
     }
 
     private async void OnShellNavigating(object? sender, ShellNavigatingEventArgs e)
@@ -136,7 +177,7 @@ public partial class IdeogramStructureEditorPage
             if (!_viewModel.HasUnsavedEdits) return;
 
             deferral = e.GetDeferral();
-            if (!await _viewModel.ConfirmLeaveAsync()) e.Cancel();
+            if (!await AskToLeaveAsync()) e.Cancel();
         }
         catch (Exception ex)
         {
@@ -239,6 +280,8 @@ public partial class IdeogramStructureEditorPage
         WorkspaceGrid.HeightRequest = Math.Max(WorkspaceScroll.Height, minimumHeight);
 
         if (mode == WorkspaceLayoutMode.Wide) SetWideColumns();
+        if (mode == WorkspaceLayoutMode.Medium) SetMediumColumns();
+        else CanvasTitle.IsVisible = true;
         if (mode == _workspaceLayoutMode) return;
 
         _workspaceLayoutMode = mode;
@@ -267,6 +310,18 @@ public partial class IdeogramStructureEditorPage
         SetColumns(side, GridLength.Star, side);
     }
 
+    // A share of the width, but never below the InspectorPane's MinimumWidthRequest, which would
+    // cut off its right edge.
+    private void SetMediumColumns()
+    {
+        var width = WorkspaceScroll.Width - 16;
+        var side = new GridLength(Math.Max(320, Math.Floor(width / 2.4)));
+        // Beside the two pickers there is not always room for the title.
+        CanvasTitle.IsVisible = width - side.Value >= 480;
+        if (WorkspaceGrid.ColumnDefinitions.Count == 2 && WorkspaceGrid.ColumnDefinitions[0].Width == side) return;
+        SetColumns(side, GridLength.Star);
+    }
+
     private void ApplyWideWorkspace()
     {
         SetRows(new GridLength(1, GridUnitType.Star));
@@ -280,7 +335,6 @@ public partial class IdeogramStructureEditorPage
 
     private void ApplyMediumWorkspace()
     {
-        SetColumns(new GridLength(1, GridUnitType.Star), new GridLength(1.4, GridUnitType.Star));
         SetRows(new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star));
         WorkspaceGrid.ColumnSpacing = 16;
         WorkspaceGrid.RowSpacing = 16;

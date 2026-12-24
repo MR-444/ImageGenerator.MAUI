@@ -20,7 +20,15 @@
     <FlyoutItem Title="SETTINGS" Icon="studio_settings.svg" Route="settings-root">
         <ShellContent Title="Settings" ContentTemplate="{DataTemplate views:SettingsPage}" Route="settings" />
     </FlyoutItem>
-    <MenuItem Text="ABOUT"
-              IconImageSource="studio_about.svg"
-              Clicked="OnAboutClicked" />
+    <FlyoutItem Title="ABOUT" Icon="studio_about.svg" Route="about-root">
+        <ShellContent Title="About" ContentTemplate="{DataTemplate views:AboutPage}" Route="about" />
+    </FlyoutItem>
+
+    <Shell.FlyoutFooter>
+        <HorizontalStackLayout Padding="20,12" Spacing="10">
+            <Image Source="ember_flame.png" HeightRequest="24" WidthRequest="17" VerticalOptions="Center" />
+            <Label x:Name="FooterVersion" Style="{StaticResource HelperText}" VerticalOptions="Center"
+                   AutomationId="MenuVersionLabel" />
+        </HorizontalStackLayout>
+    </Shell.FlyoutFooter>
 </Shell>

@@ -128,7 +128,7 @@ You can replace the bundled instructions for each pass with your own files in `<
 
 You review the result before and after for each element, then accept or discard it.
 
-![Structure editor](<documents/Ideogram_structure_editor_Screenshot 2026-12-07 095842.png>)
+![Structure editor](<documents/Ideogram_structure_editor_Screenshot 2026-12-24 213800.png>)
 
 ## CivitAI posting
 

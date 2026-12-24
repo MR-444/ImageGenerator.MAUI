@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:ImageGenerator.MAUI.Presentation.ViewModels"
+             x:Class="ImageGenerator.MAUI.Presentation.Views.AboutPage"
+             x:DataType="vm:AboutViewModel"
+             Title="About"
+             Shell.NavBarIsVisible="False"
+             Padding="0">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="20" MaximumWidthRequest="640" VerticalOptions="Center">
+
+            <!-- The forge stays dark in both themes, like the app icon. -->
+            <Border StrokeThickness="0" HeightRequest="340">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.5,0.8" Radius="0.75">
+                        <GradientStop Color="#4A2412" Offset="0" />
+                        <GradientStop Color="#15110E" Offset="1" />
+                    </RadialGradientBrush>
+                </Border.Background>
+                <GraphicsView x:Name="FlameView"
+                              SemanticProperties.Description="The Emberforge flame"
+                              AutomationId="AboutFlame">
+                    <GraphicsView.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnFlameTapped" />
+                    </GraphicsView.GestureRecognizers>
+                </GraphicsView>
+            </Border>
+
+            <VerticalStackLayout Spacing="4">
+                <Label Text="Emberforge" FontSize="32" FontFamily="OpenSansSemibold" HorizontalTextAlignment="Center" />
+                <Label Text="{Binding VersionText}"
+                       Style="{StaticResource HelperText}"
+                       HorizontalTextAlignment="Center"
+                       AutomationId="AboutVersionLabel" />
+            </VerticalStackLayout>
+
+            <Label Text="A hobby desktop workbench for image generation with Replicate, Pollinations.ai and your own ComfyUI server."
+                   HorizontalTextAlignment="Center" />
+
+            <FlexLayout Wrap="Wrap" JustifyContent="Center">
+                <Button Text="GitHub" Command="{Binding OpenRepositoryCommand}"
+                        Style="{StaticResource SecondaryButton}" Margin="4" AutomationId="AboutGitHubButton" />
+                <Button Text="Release notes" Command="{Binding OpenReleaseNotesCommand}"
+                        Style="{StaticResource SecondaryButton}" Margin="4" AutomationId="AboutReleaseNotesButton" />
+                <Button Text="Third-party notices" Command="{Binding OpenThirdPartyNoticesCommand}"
+                        Style="{StaticResource SecondaryButton}" Margin="4" AutomationId="AboutNoticesButton" />
+                <Button Text="Copy version info" Command="{Binding CopyVersionInfoCommand}"
+                        Style="{StaticResource SecondaryButton}" Margin="4" AutomationId="AboutCopyVersionButton" />
+            </FlexLayout>
+
+            <Label Text="{Binding StatusMessage}"
+                   Style="{StaticResource HelperText}"
+                   HorizontalTextAlignment="Center"
+                   AutomationId="AboutStatusLabel" />
+            <Label Text="MIT License"
+                   Style="{StaticResource HelperText}"
+                   HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

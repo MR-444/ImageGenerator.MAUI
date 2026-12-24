@@ -284,5 +284,7 @@ public static class MauiProgram
         // SettingsPage binds the singleton GeneratorViewModel (tokens drive IsValid there);
         // the page itself is cheap to rebuild per navigation.
         services.AddTransient<SettingsPage>();
+        services.AddTransient<AboutViewModel>();
+        services.AddTransient<AboutPage>();
     }
 }
